@@ -277,6 +277,29 @@ class OrganizationIsolationTest extends WebTestCase
         self::assertSame([$this->orgB->getId()], array_map(static fn ($m) => $m->getOrganization()->getId(), $memberships));
     }
 
+    public function testSavingProfileKeepsUnchangedWorkplaces(): void
+    {
+        $repository = $this->em->getRepository(TeacherOrganization::class);
+        $before = $repository->findOneBy(['teacher' => $this->teacherAB->getId(), 'organization' => $this->orgB->getId()]);
+        $keptId = $before->getId();
+
+        $this->request('PUT', '/api/me/registration-step2', $this->teacherAB, [
+            'firstName' => 'Test',
+            'lastName' => 'Person',
+            'positionId' => $this->position()->getId(),
+            'workplaces' => [
+                ['organizationId' => $this->orgB->getId(), 'instituteId' => $this->instituteB->getId(), 'regular' => false],
+            ],
+        ]);
+        self::assertResponseIsSuccessful();
+
+        $this->em->clear();
+        $rows = $repository->findBy(['teacher' => $this->teacherAB->getId()]);
+        self::assertCount(1, $rows);
+        self::assertSame($keptId, $rows[0]->getId());
+        self::assertFalse($rows[0]->getRegular());
+    }
+
     public function testProfileUpdateCannotTouchSomeoneElse(): void
     {
         $this->request('POST', '/api/teacher/profile/update', $this->teacherA, [

@@ -32,6 +32,52 @@ class TeacherOrganizationRepository extends ServiceEntityRepository
             ->execute();
     }
 
+    /**
+     * Приводит места работы преподавателя к заданному списку, не пересоздавая
+     * неизменившиеся: существующие обновляются, лишние удаляются, недостающие
+     * добавляются. Всё в одной транзакции — при сбое остаётся прежний список.
+     *
+     * @param array<int, array{0: \App\Entity\Institute, 1: ?bool}> $wanted пары [институт, штатный]
+     */
+    public function syncWorkplaces(Teacher $teacher, array $wanted): bool
+    {
+        $em = $this->getEntityManager();
+        $em->beginTransaction();
+        try {
+            $existing = [];
+            foreach ($this->findBy(['teacher' => $teacher]) as $workplace) {
+                $existing[$workplace->getInstitute()->getId()] = $workplace;
+            }
+
+            foreach ($wanted as [$institute, $regular]) {
+                $workplace = $existing[$institute->getId()] ?? null;
+                unset($existing[$institute->getId()]);
+                if (null === $workplace) {
+                    $workplace = (new TeacherOrganization())
+                        ->setTeacher($teacher)
+                        ->setOrganization($institute->getOrganization())
+                        ->setInstitute($institute)
+                        ->setActive(true);
+                    $em->persist($workplace);
+                }
+                $workplace->setRegular($regular);
+            }
+
+            foreach ($existing as $removed) {
+                $em->remove($removed);
+            }
+
+            $em->flush();
+            $em->commit();
+
+            return true;
+        } catch (\Throwable) {
+            $em->rollback();
+
+            return false;
+        }
+    }
+
     public function save(TeacherOrganization $teacherOrganization): bool
     {
         try {
