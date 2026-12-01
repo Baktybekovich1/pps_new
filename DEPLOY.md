@@ -47,7 +47,9 @@ php bin/console doctrine:migrations:migrate --no-interaction
 php bin/console cache:clear
 ```
 
-Применятся четыре миграции:
+Применятся четыре миграции (раньше `migrate` падал на базе, где уже есть
+таблица `doctrine_migration_versions`, из-за `schema_filter`; фильтр убран, см.
+`src/Doctrine/MigrationsTableSchemaListener.php`):
 
 | Миграция | Что делает | Обратимость |
 |---|---|---|
