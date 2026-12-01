@@ -42,8 +42,14 @@ class TeacherInfoService
 
         $workplaces = [];
         foreach ($dto->institutes as $institute) {
-            $workplace = $this->isolation->withoutIsolation(fn () => $this->instituteRepository->find($institute->instituteId));
-            if (null === $workplace || $workplace->getOrganization()->getId() !== $institute->organizationId) {
+            // Институт может быть уже загружен ленивым прокси: проверять его
+            // организацию нужно, пока изоляция снята, иначе прокси не инициализируется.
+            $workplace = $this->isolation->withoutIsolation(function () use ($institute) {
+                $found = $this->instituteRepository->find($institute->instituteId);
+
+                return null !== $found && $found->getOrganization()->getId() === $institute->organizationId ? $found : null;
+            });
+            if (null === $workplace) {
                 throw new UnprocessableEntityHttpException('Институт не принадлежит организации');
             }
             $workplaces[] = [$workplace, $institute->isRegular];
@@ -58,18 +64,9 @@ class TeacherInfoService
             return false;
         }
 
-        $this->teacherOrganizationRepository->deleteByTeacher($teacher);
-        foreach ($workplaces as [$workplace, $isRegular]) {
-            $org = new TeacherOrganization();
-            $org->setOrganization($workplace->getOrganization())
-                ->setInstitute($workplace)
-                ->setTeacher($teacher)
-                ->setActive(true)
-                ->setRegular($isRegular);
-            $this->teacherOrganizationRepository->save($org);
-        }
-
-        return true;
+        return $this->isolation->withoutIsolation(
+            fn () => $this->teacherOrganizationRepository->syncWorkplaces($teacher, $workplaces)
+        );
     }
 
 }

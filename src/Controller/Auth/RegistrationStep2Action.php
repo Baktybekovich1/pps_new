@@ -7,6 +7,7 @@ use App\Dto\Teacher\TeacherInfoDto;
 use App\Entity\Teacher;
 use App\Model\Step2Request;
 use App\Service\Teacher\TeacherInfoService;
+use App\Tenant\OrganizationFilterConfigurator;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Attribute\MapRequestPayload;
@@ -21,6 +22,7 @@ class RegistrationStep2Action extends AbstractController
 {
     public function __construct(
         private readonly TeacherInfoService $teacherInfoService,
+        private readonly OrganizationFilterConfigurator $isolation,
     ) {}
 
     #[Route('/api/me/registration-step2', name: 'me_registration_step2', methods: ['PUT'])]
@@ -45,6 +47,9 @@ class RegistrationStep2Action extends AbstractController
             return $this->json(['error' => 'Не удалось сохранить профиль'], 500);
         }
 
-        return $this->json($teacher, 200, [], ['groups' => 'teacher:read']);
+        // Места работы в других организациях тоже входят в ответ.
+        return $this->isolation->withoutIsolation(
+            fn () => $this->json($teacher, 200, [], ['groups' => 'teacher:read'])
+        );
     }
 }
