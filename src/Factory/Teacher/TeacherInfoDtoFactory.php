@@ -26,11 +26,12 @@ readonly class TeacherInfoDtoFactory
         }
         return new TeacherInfoDto(
             $teacher->getId(),
-            $teacher->getFirstName(),
-            $teacher->getLastName(),
-            $teacher->getMiddleName(),
+            $teacher->getFirstName() ?? '',
+            $teacher->getLastName() ?? '',
+            $teacher->getMiddleName() ?? '',
             $teacher->getEmail(),
-            $teacher->getPosition()->getId(),
+            // Пока профиль не заполнен, должности ещё нет — это не ошибка.
+            $teacher->getPosition()?->getId() ?? 0,
             $teacherInst
         );
 
