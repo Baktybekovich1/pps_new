@@ -47,6 +47,14 @@ php bin/console doctrine:migrations:migrate --no-interaction
 php bin/console cache:clear
 ```
 
+> **Актуально на 27.11.2026:** на проде уже применено 84 миграции из 85
+> (мультитенантность и удаление `User` выкачены ранее, см. PR #2–#6). Новая
+> здесь только `Version20261201000000`, остальные три из таблицы ниже на проде
+> уже выполнены. Остальное в этом разделе описывает выкат «с нуля».
+> До выката исправления из `src/Doctrine/MigrationsTableSchemaListener.php`
+> `migrate` на проде ничего не видит (показывает `Executed 0`) и стал бы гнать
+> все миграции заново — не запускайте его с `schema_filter` в конфиге.
+
 Применятся четыре миграции (раньше `migrate` падал на базе, где уже есть
 таблица `doctrine_migration_versions`, из-за `schema_filter`; фильтр убран, см.
 `src/Doctrine/MigrationsTableSchemaListener.php`):
