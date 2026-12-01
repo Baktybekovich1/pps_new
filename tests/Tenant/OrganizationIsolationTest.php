@@ -149,6 +149,21 @@ class OrganizationIsolationTest extends WebTestCase
         self::assertSame(['Stage of Beta'], $this->stageNamesInAwardsOf($this->teacherAB, $this->orgB));
     }
 
+    public function testProfileDoesNotDependOnTheOrganizationBeingViewed(): void
+    {
+        foreach ([null, $this->orgA, $this->orgB] as $actingFor) {
+            $this->request('GET', '/api/teacher/name', $this->teacherAB, null, $actingFor);
+            self::assertResponseIsSuccessful();
+            $profile = json_decode($this->client->getResponse()->getContent(), true)[0];
+            self::assertCount(2, $profile['institutes']);
+
+            $this->request('GET', '/api/me', $this->teacherAB, null, $actingFor);
+            self::assertResponseIsSuccessful();
+            $me = json_decode($this->client->getResponse()->getContent(), true);
+            self::assertCount(2, $me['teacherOrganizations']);
+        }
+    }
+
     public function testAwardCountsOnlyInTheOrganizationItWasGivenIn(): void
     {
         $this->request('POST', '/api/teacher/answer', $this->teacherAB, ['subtitleId' => $this->questionA->getId(), 'link' => 'x'], $this->orgA);
