@@ -27,7 +27,10 @@ class TeacherInfoService
     public function service(string $email): TeacherInfoDto
     {
         $teacher = $this->teacherRepository->findOneBy(['email' => $email]);
-        return $this->teacherInfoDtoFactory->factory($teacher);
+
+        // ФИО, должность и места работы принадлежат человеку, а не организации:
+        // в какой бы организации он ни работал сейчас, профиль у него один.
+        return $this->isolation->withoutIsolation(fn () => $this->teacherInfoDtoFactory->factory($teacher));
     }
 
     public function update(string $email, TeacherInfoDto $dto): bool
@@ -49,7 +52,8 @@ class TeacherInfoService
         $teacher->setFirstName($dto->firstName)
             ->setLastName($dto->lastName)
             ->setMiddleName($dto->middleName)
-            ->setPosition($this->positionRepository->find($dto->positionId));
+            ->setPosition($this->positionRepository->find($dto->positionId)
+                ?? throw new UnprocessableEntityHttpException('Должность не найдена'));
         if (!$this->teacherRepository->save($teacher)) {
             return false;
         }

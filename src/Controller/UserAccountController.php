@@ -45,7 +45,12 @@ class UserAccountController extends AbstractController
             $memberships = $teacher->getTeacherOrganizations();
             $firstOrg = $memberships->findFirst(
                 static fn ($key, $membership) => $membership->getOrganization()->getId() === $organization?->getId()
-            ) ?? $memberships->first() ?: null;
+            );
+            // Без выбранной организации (суперадмин) подойдёт любое место работы;
+            // иначе институт из чужой организации показывать нельзя.
+            if (null === $firstOrg && null === $organization) {
+                $firstOrg = $memberships->first() ?: null;
+            }
             $info = new UserInfoGetDto(
                 $teacher->getId(),
                 (string)$teacher,
