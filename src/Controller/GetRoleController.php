@@ -41,7 +41,7 @@ class GetRoleController extends AbstractController
         // header, or implied by a single membership — and the ones they may
         // switch to. Null means nothing is chosen yet.
         $organization = $this->organizationContext->get();
-        $describe = static fn ($o) => ['id' => $o->getId(), 'name' => $o->getName()];
+        $describe = static fn ($o) => ['id' => $o->getId(), 'name' => $o->getName(), 'type' => $o->getType()];
 
         return $this->json([
             'role' => $role,

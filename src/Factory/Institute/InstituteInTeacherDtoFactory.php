@@ -23,7 +23,10 @@ class InstituteInTeacherDtoFactory
             $teacherOrganization->getOrganization()->getName(),
             $teacherOrganization->getInstitute()->getId(),
             $teacherOrganization->getInstitute()->getName(),
-            $teacherOrganization->getRegular()
+            $teacherOrganization->getRegular(),
+            $teacherOrganization->getPosition()?->getId(),
+            $teacherOrganization->getPosition()?->getName(),
+            $teacherOrganization->getOrganization()->getType()
         );
     }
 }

@@ -55,7 +55,7 @@ class UserAccountController extends AbstractController
                 $teacher->getId(),
                 (string)$teacher,
                 $firstOrg ? $firstOrg->getInstitute()->getName() : 'N/A',
-                $teacher->getPosition() ? $teacher->getPosition()->getName() : 'N/A',
+                $firstOrg?->getPosition()?->getName() ?? 'N/A',
                 (string)$firstOrg?->getRegular(),
                 $teacher->getEmail()
             );

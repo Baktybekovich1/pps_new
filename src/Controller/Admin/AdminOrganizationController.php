@@ -36,7 +36,13 @@ class AdminOrganizationController extends AbstractController
         }
         
         $organization->setName($name);
-        
+
+        $type = $request->request->get('type') ?: Organization::TYPE_COLLEGE;
+        if (!in_array($type, Organization::TYPES, true)) {
+            return $this->json(['error' => 'Неизвестный тип организации'], 400);
+        }
+        $organization->setType($type);
+
         if ($request->files->has('photoFile')) {
             $organization->setPhotoFile($request->files->get('photoFile'));
         }
@@ -65,6 +71,14 @@ class AdminOrganizationController extends AbstractController
         $name = $request->request->get('name');
         if ($name) {
             $organization->setName($name);
+        }
+
+        $type = $request->request->get('type');
+        if ($type) {
+            if (!in_array($type, Organization::TYPES, true)) {
+                return $this->json(['error' => 'Неизвестный тип организации'], 400);
+            }
+            $organization->setType($type);
         }
 
         if ($request->files->has('photoFile')) {

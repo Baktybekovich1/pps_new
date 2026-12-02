@@ -36,9 +36,8 @@ class RegistrationStep2Action extends AbstractController
             $dto->lastName,
             $dto->middleName ?? '',
             $teacher->getEmail(),
-            $dto->positionId,
             array_map(
-                static fn ($wp) => new InstituteInTeacherDto($wp->organizationId, '', $wp->instituteId, '', $wp->regular),
+                static fn ($wp) => new InstituteInTeacherDto($wp->organizationId, '', $wp->instituteId, '', $wp->regular, $wp->positionId),
                 $dto->workplaces
             ),
         );
