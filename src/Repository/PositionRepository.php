@@ -45,6 +45,14 @@ class PositionRepository extends ServiceEntityRepository
 //            ->getOneOrNullResult()
 //        ;
 //    }
+    /**
+     * @return Position[]
+     */
+    public function findByOrganization(int $organizationId): array
+    {
+        return $this->findBy(['organization' => $organizationId], ['name' => 'ASC']);
+    }
+
     public function save(Position $position): bool
     {
         $this->getEntityManager()->persist($position);

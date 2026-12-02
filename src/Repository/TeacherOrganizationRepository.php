@@ -37,7 +37,7 @@ class TeacherOrganizationRepository extends ServiceEntityRepository
      * неизменившиеся: существующие обновляются, лишние удаляются, недостающие
      * добавляются. Всё в одной транзакции — при сбое остаётся прежний список.
      *
-     * @param array<int, array{0: \App\Entity\Institute, 1: ?bool}> $wanted пары [институт, штатный]
+     * @param array<int, array{0: \App\Entity\Institute, 1: ?bool, 2: ?\App\Entity\Position}> $wanted тройки [институт, штатный, должность]
      */
     public function syncWorkplaces(Teacher $teacher, array $wanted): bool
     {
@@ -49,7 +49,7 @@ class TeacherOrganizationRepository extends ServiceEntityRepository
                 $existing[$workplace->getInstitute()->getId()] = $workplace;
             }
 
-            foreach ($wanted as [$institute, $regular]) {
+            foreach ($wanted as [$institute, $regular, $position]) {
                 $workplace = $existing[$institute->getId()] ?? null;
                 unset($existing[$institute->getId()]);
                 if (null === $workplace) {
@@ -60,7 +60,7 @@ class TeacherOrganizationRepository extends ServiceEntityRepository
                         ->setActive(true);
                     $em->persist($workplace);
                 }
-                $workplace->setRegular($regular);
+                $workplace->setRegular($regular)->setPosition($position);
             }
 
             foreach ($existing as $removed) {

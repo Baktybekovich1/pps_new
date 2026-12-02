@@ -4,6 +4,7 @@ namespace App\Controller\Admin;
 
 use App\Entity\Position;
 use App\Repository\PositionRepository;
+use App\Tenant\OrganizationContext;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -13,7 +14,8 @@ use Symfony\Component\Routing\Attribute\Route;
 class AdminPositionsController extends AbstractController
 {
     public function __construct(
-        private readonly PositionRepository $positionRepository
+        private readonly PositionRepository $positionRepository,
+        private readonly OrganizationContext $organizationContext,
     ) {
     }
 
@@ -24,12 +26,11 @@ class AdminPositionsController extends AbstractController
             return $this->json(['error' => 'Access denied'], 403);
         }
 
-        $positions = $this->positionRepository->findBy([], ['name' => 'ASC']);
-        $result = array_map(static fn(Position $position) => [
-            'id' => $position->getId(),
-            'name' => $position->getName(),
-            'reduction' => $position->getReduction(),
-        ], $positions);
+        $positions = array_values(array_filter(
+            $this->positionRepository->findBy([], ['name' => 'ASC']),
+            static fn(Position $position) => null !== $position->getOrganization()
+        ));
+        $result = array_map($this->describe(...), $positions);
 
         return $this->json($result);
     }
@@ -49,21 +50,24 @@ class AdminPositionsController extends AbstractController
             return $this->json(['error' => 'name is required'], 400);
         }
 
-        if ($this->positionRepository->findOneBy(['name' => $name])) {
+        // A super admin who has not picked an organization has nowhere to put it.
+        $organization = $this->organizationContext->get();
+        if (!$organization) {
+            return $this->json(['error' => 'Не выбрана организация.'], 409);
+        }
+
+        if ($this->positionRepository->findOneBy(['organization' => $organization, 'name' => $name])) {
             return $this->json(['error' => 'Такая должность уже существует'], 409);
         }
 
         $position = (new Position())
             ->setName($name)
-            ->setReduction($reduction !== '' ? $reduction : null);
+            ->setReduction($reduction !== '' ? $reduction : null)
+            ->setOrganization($organization);
 
         $this->positionRepository->save($position);
 
-        return $this->json([
-            'id' => $position->getId(),
-            'name' => $position->getName(),
-            'reduction' => $position->getReduction(),
-        ], 201);
+        return $this->json($this->describe($position), 201);
     }
 
     #[Route('/{id}', name: 'admin_positions_update', methods: ['PUT'])]
@@ -86,7 +90,7 @@ class AdminPositionsController extends AbstractController
             return $this->json(['error' => 'name is required'], 400);
         }
 
-        $duplicate = $this->positionRepository->findOneBy(['name' => $name]);
+        $duplicate = $this->positionRepository->findOneBy(['organization' => $position->getOrganization(), 'name' => $name]);
         if ($duplicate && $duplicate->getId() !== $position->getId()) {
             return $this->json(['error' => 'Такая должность уже существует'], 409);
         }
@@ -97,10 +101,17 @@ class AdminPositionsController extends AbstractController
 
         $this->positionRepository->save($position);
 
-        return $this->json([
+        return $this->json($this->describe($position));
+    }
+
+    private function describe(Position $position): array
+    {
+        return [
             'id' => $position->getId(),
             'name' => $position->getName(),
             'reduction' => $position->getReduction(),
-        ]);
+            'organizationId' => $position->getOrganization()?->getId(),
+            'organizationName' => $position->getOrganization()?->getName(),
+        ];
     }
 }

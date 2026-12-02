@@ -43,11 +43,6 @@ class Teacher implements UserInterface
     private ?string $middleName = null;
 
 
-    #[ORM\ManyToOne]
-    #[ORM\JoinColumn(nullable: true)]
-    #[Groups('teacher:read')]
-    private ?Position $position = null;
-
     #[ORM\OneToMany(mappedBy: 'teacher', targetEntity: TeacherOrganization::class, cascade: ['persist', 'remove'], orphanRemoval: true)]
     #[Groups('teacher:read')]
     /** @var Collection<int, TeacherOrganization> */
@@ -178,17 +173,6 @@ class Teacher implements UserInterface
         return $this;
     }
 
-
-    public function getPosition(): ?Position
-    {
-        return $this->position;
-    }
-
-    public function setPosition(?Position $p): self
-    {
-        $this->position = $p;
-        return $this;
-    }
 
     /**
      * @return Collection<int, TeacherAnswer>

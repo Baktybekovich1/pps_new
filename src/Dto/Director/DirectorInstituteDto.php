@@ -9,6 +9,7 @@ class DirectorInstituteDto
         public string $name,
         public string $organizationName,
         public ?int $teacherTotal,
-        public array $teachers
+        public array $teachers,
+        public string $organizationType
     ) {}
 }

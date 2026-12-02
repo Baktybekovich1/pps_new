@@ -3,14 +3,19 @@
 namespace App\Entity;
 
 use App\Repository\PositionRepository;
+use App\Tenant\OrganizationOwnedInterface;
+use App\Tenant\OrganizationOwnedTrait;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Bridge\Doctrine\Validator\Constraints\UniqueEntity;
 use Symfony\Component\Serializer\Attribute\Groups;
 
 #[ORM\Entity(repositoryClass: PositionRepository::class)]
-#[UniqueEntity(fields: ['name'], message: 'Такая должность уже есть')]
-class Position
+#[ORM\UniqueConstraint(name: 'UNIQ_POSITION_ORG_NAME', columns: ['organization_id', 'name'])]
+#[UniqueEntity(fields: ['organization', 'name'], message: 'Такая должность уже есть')]
+class Position implements OrganizationOwnedInterface
 {
+    use OrganizationOwnedTrait;
+
     #[ORM\Id, ORM\GeneratedValue, ORM\Column]
     #[Groups(['position:read','teacher:read'])]
     private ?int $id = null;
