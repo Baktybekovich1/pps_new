@@ -30,6 +30,13 @@ class TeacherOrganization
     #[Groups('teacher:read')]
     private Institute $institute;
 
+    // Held per workplace: the same person may be a docent in one organization
+    // and a lecturer in another.
+    #[ORM\ManyToOne]
+    #[ORM\JoinColumn(nullable: true, onDelete: 'SET NULL')]
+    #[Groups('teacher:read')]
+    private ?Position $position = null;
+
     #[ORM\Column(type: 'boolean', nullable: true)]
     #[Groups('teacher:read')]
     private ?bool $regular = null;
@@ -84,6 +91,17 @@ class TeacherOrganization
     public function setInstitute(Institute $i): self
     {
         $this->institute = $i;
+        return $this;
+    }
+
+    public function getPosition(): ?Position
+    {
+        return $this->position;
+    }
+
+    public function setPosition(?Position $position): self
+    {
+        $this->position = $position;
         return $this;
     }
 

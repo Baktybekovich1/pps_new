@@ -12,6 +12,9 @@ class InstituteInTeacherDto
         // TeacherOrganization::$regular is nullable and starts out null, so a
         // membership nobody has classified yet must not blow up the profile.
         public ?bool $isRegular,
+        public ?int $positionId = null,
+        public ?string $positionName = null,
+        public ?string $organizationType = null,
     )
     {
     }

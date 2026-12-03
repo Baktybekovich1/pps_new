@@ -95,7 +95,7 @@ class PpsRatingController extends AbstractController
         $result = [];
         foreach ($institutes as $institute) {
             $basePoints = $instituteAnswerRepository->getInstitutePoints($institute, $year);
-            $teacherPoints = $teacherAnswerRepository->getStaffTeacherPointsForInstitute($institute, $year);
+            $teacherPoints = $teacherAnswerRepository->getTeacherPointsSumForInstitute($institute, $year);
             $expertPoints = $this->expertAdjustmentRepository->getInstituteAdjustedPoints($institute->getId(), $year);
             $points = $basePoints + $teacherPoints + $expertPoints;
             $result[] = [
@@ -129,7 +129,7 @@ class PpsRatingController extends AbstractController
         $result = [];
         foreach ($institutes as $institute) {
             $basePoints = $instituteAnswerRepository->getInstitutePoints($institute, $year);
-            $teacherPoints = $teacherAnswerRepository->getStaffTeacherPointsForInstitute($institute, $year);
+            $teacherPoints = $teacherAnswerRepository->getTeacherPointsSumForInstitute($institute, $year);
             $expertPoints = $this->expertAdjustmentRepository->getInstituteAdjustedPoints($institute->getId(), $year);
             $points = $basePoints + $teacherPoints + $expertPoints;
             $result[] = [
@@ -172,9 +172,6 @@ class PpsRatingController extends AbstractController
 
         $teachers = [];
         foreach ($institute->getTeacherOrganizations() as $teacherOrganization) {
-            if (!$teacherOrganization->getRegular()) {
-                continue;
-            }
             $teacher = $teacherOrganization->getTeacher();
             $teacherId = $teacher->getId();
             $teachers[] = [
@@ -221,6 +218,42 @@ class PpsRatingController extends AbstractController
             'subId' => $subId,
             'subName' => $subtitle->getName(),
             'teachers' => $filtered,
+        ]);
+    }
+
+    #[Route('/organization/{orgId}/positions/{positionId}/teachers', name: 'app_organization_position_teachers_rating', methods: ['GET'])]
+    public function organization_position_teachers(
+        int $orgId,
+        int $positionId,
+        Request $request,
+        \App\Repository\PositionRepository $positionRepository,
+        \App\Repository\TeacherAnswerRepository $teacherAnswerRepository
+    ): JsonResponse
+    {
+        $year = $this->resolveYear($request);
+        $position = $positionRepository->find($positionId);
+        if (!$position || $position->getOrganization()?->getId() !== $orgId) {
+            throw $this->createNotFoundException('Position not found for organization');
+        }
+
+        $teachers = [];
+        foreach ($this->teacherOrganizationRepository->findBy(['organization' => $orgId, 'position' => $position]) as $workplace) {
+            $teacher = $workplace->getTeacher();
+            // Same total as in the organization's rating of teachers.
+            $teachers[] = [
+                'teacherId' => $teacher->getId(),
+                'fullName' => (string)$teacher,
+                'institute' => $workplace->getInstitute()->getName(),
+                'points' => $teacherAnswerRepository->getTeacherPointsCount($teacher, $year)
+                    + $this->expertAdjustmentRepository->getTeacherAdjustedPoints($teacher->getId(), $year),
+            ];
+        }
+
+        usort($teachers, static fn($a, $b) => [$b['points'], $a['fullName']] <=> [$a['points'], $b['fullName']]);
+
+        return $this->json([
+            'position' => ['id' => $position->getId(), 'name' => $position->getName()],
+            'teachers' => $teachers,
         ]);
     }
 

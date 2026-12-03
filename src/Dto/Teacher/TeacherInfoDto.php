@@ -14,7 +14,6 @@ class TeacherInfoDto
         public string $lastName,
         public string $middleName,
         public string $email,
-        public int $positionId,
         /**
          * @var InstituteInTeacherDto[]
          */

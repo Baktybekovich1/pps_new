@@ -59,7 +59,7 @@ class DirectorService
                 'lastName' => $t->getLastName(),
                 'middleName' => $t->getMiddleName(),
                 'email' => $t->getEmail(),
-                'position' => $t->getPosition() ? $t->getPosition()->getName() : 'N/A',
+                'position' => $to->getPosition()?->getName() ?? 'N/A',
             ];
         }
 
@@ -68,7 +68,8 @@ class DirectorService
             $institute->getName(),
             $institute->getOrganization()->getName(),
             $institute->getTeacherTotal(),
-            $teachers
+            $teachers,
+            $institute->getOrganization()->getType()
         );
     }
 

@@ -290,9 +290,8 @@ class OrganizationIsolationTest extends WebTestCase
             'firstName' => 'Test',
             'lastName' => 'Person',
             'middleName' => 'X',
-            'positionId' => $this->position()->getId(),
             'workplaces' => [
-                ['organizationId' => $this->orgB->getId(), 'instituteId' => $this->instituteB->getId(), 'regular' => true],
+                ['organizationId' => $this->orgB->getId(), 'instituteId' => $this->instituteB->getId(), 'regular' => true, 'positionId' => $this->position($this->orgB)->getId()],
             ],
         ]);
         self::assertResponseIsSuccessful();
@@ -311,9 +310,8 @@ class OrganizationIsolationTest extends WebTestCase
         $this->request('PUT', '/api/me/registration-step2', $this->teacherAB, [
             'firstName' => 'Test',
             'lastName' => 'Person',
-            'positionId' => $this->position()->getId(),
             'workplaces' => [
-                ['organizationId' => $this->orgB->getId(), 'instituteId' => $this->instituteB->getId(), 'regular' => false],
+                ['organizationId' => $this->orgB->getId(), 'instituteId' => $this->instituteB->getId(), 'regular' => false, 'positionId' => $this->position($this->orgB)->getId()],
             ],
         ]);
         self::assertResponseIsSuccessful();
@@ -333,7 +331,6 @@ class OrganizationIsolationTest extends WebTestCase
             'lastName' => 'Person',
             'middleName' => 'X',
             'email' => 'admin-a@example.test',
-            'positionId' => $this->position()->getId(),
             'institutes' => [],
         ]);
         self::assertResponseIsSuccessful();
@@ -515,9 +512,10 @@ class OrganizationIsolationTest extends WebTestCase
         return $year;
     }
 
-    private function position(): \App\Entity\Position
+    private function position(Organization $organization): \App\Entity\Position
     {
-        $position = (new \App\Entity\Position())->setName('Lecturer');
+        $organization = $this->em->getReference(Organization::class, $organization->getId());
+        $position = (new \App\Entity\Position())->setName('Lecturer')->setOrganization($organization);
         $this->em->persist($position);
         $this->em->flush();
 

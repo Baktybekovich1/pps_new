@@ -18,6 +18,10 @@ use Symfony\Component\Serializer\Attribute\SerializedName;
 #[Vich\Uploadable]
 class Organization
 {
+    public const TYPE_UNIVERSITY = 'university';
+    public const TYPE_COLLEGE = 'college';
+    public const TYPES = [self::TYPE_UNIVERSITY, self::TYPE_COLLEGE];
+
     #[ORM\Id, ORM\GeneratedValue, ORM\Column]
     #[Groups(['organization:read','teacher:read'])]
     private ?int $id = null;
@@ -25,6 +29,12 @@ class Organization
     #[ORM\Column(length: 255, unique: true)]
     #[Groups(['organization:read','teacher:read'])]
     private string $name;
+
+    // Decides what the organization's units and their heads are called:
+    // a university has institutes and directors, a college has departments.
+    #[ORM\Column(length: 20, options: ['default' => self::TYPE_COLLEGE])]
+    #[Groups(['organization:read','teacher:read'])]
+    private string $type = self::TYPE_COLLEGE;
 
     #[ORM\Column(length: 255, nullable: true)]
     private ?string $photoFilename = null;   // только имя файла
@@ -77,6 +87,21 @@ class Organization
         return $this;
     }
 
+
+    public function getType(): string
+    {
+        return $this->type;
+    }
+
+    public function setType(string $type): self
+    {
+        if (!in_array($type, self::TYPES, true)) {
+            throw new \InvalidArgumentException('Unknown organization type: '.$type);
+        }
+        $this->type = $type;
+
+        return $this;
+    }
 
     public function getInstitutes(): Collection
     {

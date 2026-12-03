@@ -30,8 +30,6 @@ readonly class TeacherInfoDtoFactory
             $teacher->getLastName() ?? '',
             $teacher->getMiddleName() ?? '',
             $teacher->getEmail(),
-            // Пока профиль не заполнен, должности ещё нет — это не ошибка.
-            $teacher->getPosition()?->getId() ?? 0,
             $teacherInst
         );
 

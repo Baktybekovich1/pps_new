@@ -25,7 +25,8 @@ class OrganizationDtoFactory
             $organization->getId(),
             $organization->getName(),
             $organization->getPhotoUrl(),
-            $institutes
+            $institutes,
+            $organization->getType()
         );
     }
 

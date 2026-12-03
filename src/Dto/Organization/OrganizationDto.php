@@ -11,7 +11,8 @@ class OrganizationDto
         public int    $id,
         public string $name,
         public ?string $photoUrl,
-        public array  $institutes
+        public array  $institutes,
+        public string $type
     )
     {
     }

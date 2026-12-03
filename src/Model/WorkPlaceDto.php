@@ -14,4 +14,7 @@ class WorkPlaceDto
 
     #[Assert\NotNull]
     public bool $regular;
+
+    // Required where the organization has positions; checked on save.
+    public ?int $positionId = null;
 }

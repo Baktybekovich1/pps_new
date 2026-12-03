@@ -3,6 +3,8 @@
 namespace App\Service\Teacher;
 
 use App\Dto\Teacher\TeacherInfoDto;
+use App\Entity\Organization;
+use App\Entity\Position;
 use App\Entity\Teacher;
 use App\Entity\TeacherOrganization;
 use App\Factory\Teacher\TeacherInfoDtoFactory;
@@ -52,14 +54,15 @@ class TeacherInfoService
             if (null === $workplace) {
                 throw new UnprocessableEntityHttpException('Институт не принадлежит организации');
             }
-            $workplaces[] = [$workplace, $institute->isRegular];
+            $position = $this->isolation->withoutIsolation(
+                fn () => $this->positionOf($workplace->getOrganization(), $institute->positionId)
+            );
+            $workplaces[] = [$workplace, $institute->isRegular, $position];
         }
 
         $teacher->setFirstName($dto->firstName)
             ->setLastName($dto->lastName)
-            ->setMiddleName($dto->middleName)
-            ->setPosition($this->positionRepository->find($dto->positionId)
-                ?? throw new UnprocessableEntityHttpException('Должность не найдена'));
+            ->setMiddleName($dto->middleName);
         if (!$this->teacherRepository->save($teacher)) {
             return false;
         }
@@ -69,4 +72,25 @@ class TeacherInfoService
         );
     }
 
+    /**
+     * The position held at a workplace. It has to be one of that
+     * organization's own, and may be left out only while it has none.
+     */
+    private function positionOf(Organization $organization, ?int $positionId): ?Position
+    {
+        if (!$positionId) {
+            if ($this->positionRepository->findByOrganization($organization->getId())) {
+                throw new UnprocessableEntityHttpException('Укажите должность для каждого места работы');
+            }
+
+            return null;
+        }
+
+        $position = $this->positionRepository->find($positionId);
+        if (null === $position || $position->getOrganization()?->getId() !== $organization->getId()) {
+            throw new UnprocessableEntityHttpException('Должность не принадлежит организации');
+        }
+
+        return $position;
+    }
 }
