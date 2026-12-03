@@ -78,6 +78,25 @@ class OrganizationContext
     }
 
     /**
+     * Whether the signed-in account itself works at the organization it is
+     * acting for. Being allowed to act for one (a super admin reaches all of
+     * them) does not make it a workplace, and awards exist only for those.
+     */
+    public function isWorkplace(): bool
+    {
+        $user = $this->security->getUser();
+        $organization = $this->get();
+        if (!$user instanceof Teacher || null === $organization) {
+            return false;
+        }
+
+        return null !== $this->teacherOrganizationRepository->findOneBy([
+            'teacher' => $user,
+            'organization' => $organization,
+        ]);
+    }
+
+    /**
      * Organizations the signed-in account may act for, keyed by id.
      *
      * @return array<int, Organization>
