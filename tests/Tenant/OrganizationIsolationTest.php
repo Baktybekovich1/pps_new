@@ -237,6 +237,31 @@ class OrganizationIsolationTest extends WebTestCase
         self::assertResponseStatusCodeSame(403);
     }
 
+    public function testCabinetOffersNoAwardsWhereTheAccountDoesNotWork(): void
+    {
+        // A super admin may switch to any organization to administer it, but
+        // their own cabinet is only about the places they work at.
+        self::assertSame([], $this->stageNamesInAwardsOf($this->superAdmin, $this->orgA));
+        self::assertFalse(json_decode($this->client->getResponse()->getContent(), true)['isWorkplace']);
+
+        $this->request('GET', '/api/teacher/answers', $this->superAdmin, null, $this->orgA);
+        self::assertResponseIsSuccessful();
+        self::assertSame([], json_decode($this->client->getResponse()->getContent(), true));
+
+        self::assertSame(['Stage of Beta'], $this->stageNamesInAwardsOf($this->superAdmin, $this->orgB));
+        self::assertTrue(json_decode($this->client->getResponse()->getContent(), true)['isWorkplace']);
+    }
+
+    public function testAwardCannotBeAddedWhereTheAccountDoesNotWork(): void
+    {
+        $answer = ['subtitleId' => $this->questionA->getId(), 'link' => 'x'];
+
+        $this->request('POST', '/api/teacher/answer', $this->superAdmin, $answer, $this->orgA);
+
+        self::assertResponseStatusCodeSame(403);
+        self::assertSame(0, (int) $this->em->getConnection()->fetchOne('SELECT count(*) FROM teacher_answer'));
+    }
+
     public function testAdminQuestionListShowsOnlyTheirOrganization(): void
     {
         $this->request('GET', '/api/admin/teacher/questions/subtitles', $this->adminA);
