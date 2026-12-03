@@ -73,7 +73,7 @@ class TeacherAnswerRepository extends ServiceEntityRepository
         return (int)$qb->getQuery()->getSingleScalarResult();
     }
 
-    public function getStaffTeacherPointsForInstitute(\App\Entity\Institute $institute, ?\App\Entity\Years $currentYear = null): int
+    public function getTeacherPointsSumForInstitute(\App\Entity\Institute $institute, ?\App\Entity\Years $currentYear = null): int
     {
         $qb = $this->createQueryBuilder('answer')
             ->select('COALESCE(SUM(subtitle.point), 0)')
@@ -83,9 +83,9 @@ class TeacherAnswerRepository extends ServiceEntityRepository
             ->innerJoin('title.stage', 'stage')
             ->innerJoin('teacher.teacherOrganizations', 'org')
             ->where('org.institute = :institute')
-            ->andWhere('org.regular = :regular')
-            ->setParameter('institute', $institute)
-            ->setParameter('regular', true);
+            // Only what was earned at this organization: a teacher may work at several.
+            ->andWhere('answer.organization = org.organization')
+            ->setParameter('institute', $institute);
 
         $this->scoring($qb, $currentYear);
 
@@ -104,9 +104,8 @@ class TeacherAnswerRepository extends ServiceEntityRepository
             ->innerJoin('title.stage', 'stage')
             ->innerJoin('teacher.teacherOrganizations', 'org')
             ->where('org.institute = :institute')
-            ->andWhere('org.regular = :regular')
+            ->andWhere('answer.organization = org.organization')
             ->setParameter('institute', $institute)
-            ->setParameter('regular', true)
             ->groupBy('teacher.id')
             ->orderBy('points', 'DESC');
 
@@ -138,10 +137,8 @@ class TeacherAnswerRepository extends ServiceEntityRepository
             ->innerJoin('teacher.teacherOrganizations', 'org')
             ->innerJoin('org.institute', 'institute')
             ->where('org.organization = :organizationId')
-            ->andWhere('org.regular = :regular')
             ->andWhere('subtitle.id = :subtitleId')
             ->setParameter('organizationId', $organizationId)
-            ->setParameter('regular', true)
             ->setParameter('subtitleId', $subtitleId)
             ->groupBy('teacher.id, institute.name')
             ->orderBy('points', 'DESC');

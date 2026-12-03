@@ -95,7 +95,7 @@ class PpsRatingController extends AbstractController
         $result = [];
         foreach ($institutes as $institute) {
             $basePoints = $instituteAnswerRepository->getInstitutePoints($institute, $year);
-            $teacherPoints = $teacherAnswerRepository->getStaffTeacherPointsForInstitute($institute, $year);
+            $teacherPoints = $teacherAnswerRepository->getTeacherPointsSumForInstitute($institute, $year);
             $expertPoints = $this->expertAdjustmentRepository->getInstituteAdjustedPoints($institute->getId(), $year);
             $points = $basePoints + $teacherPoints + $expertPoints;
             $result[] = [
@@ -129,7 +129,7 @@ class PpsRatingController extends AbstractController
         $result = [];
         foreach ($institutes as $institute) {
             $basePoints = $instituteAnswerRepository->getInstitutePoints($institute, $year);
-            $teacherPoints = $teacherAnswerRepository->getStaffTeacherPointsForInstitute($institute, $year);
+            $teacherPoints = $teacherAnswerRepository->getTeacherPointsSumForInstitute($institute, $year);
             $expertPoints = $this->expertAdjustmentRepository->getInstituteAdjustedPoints($institute->getId(), $year);
             $points = $basePoints + $teacherPoints + $expertPoints;
             $result[] = [
@@ -172,9 +172,6 @@ class PpsRatingController extends AbstractController
 
         $teachers = [];
         foreach ($institute->getTeacherOrganizations() as $teacherOrganization) {
-            if (!$teacherOrganization->getRegular()) {
-                continue;
-            }
             $teacher = $teacherOrganization->getTeacher();
             $teacherId = $teacher->getId();
             $teachers[] = [
