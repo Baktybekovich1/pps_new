@@ -105,6 +105,43 @@ class PositionTest extends WebTestCase
         self::assertSame(['IT', 'IT'], array_column($rating['teachers'], 'institute'));
     }
 
+    public function testRatingsCountTeachersWhoAreNotOnTheStaff(): void
+    {
+        // setUp clears the entity manager, so the fixtures are fetched again.
+        $fresh = fn (object $entity) => $this->em->find($entity::class, $entity->getId());
+        [$this->institute, $this->department, $this->docent, $this->collegeLecturer, $this->year, $this->university, $this->college]
+            = array_map($fresh, [$this->institute, $this->department, $this->docent, $this->collegeLecturer, $this->year, $this->university, $this->college]);
+        $freelancer = $this->teacher('freelancer@example.test', 'Freelancer', ['ROLE_TEACHER']);
+        foreach ([[$this->institute, $this->docent], [$this->department, $this->collegeLecturer]] as [$institute, $position]) {
+            $this->save((new TeacherOrganization())->setTeacher($freelancer)->setOrganization($institute->getOrganization())
+                ->setInstitute($institute)->setRegular(false)->setPosition($position));
+        }
+        $question = $this->em->getRepository(QuestionSubtitle::class)->findOneBy([]);
+        $answer = (new TeacherAnswer())->setTeacher($freelancer)->setSubtitle($question)->setLink('y')->setActive(true)->setAcademicYear($this->year);
+        $answer->setOrganization($question->getOrganization());
+        $this->save($answer);
+        $this->em->flush();
+        $ids = [$this->university->getId(), $this->college->getId(), $this->institute->getId(), $this->department->getId(), $question->getTitle()->getId(), $question->getId()];
+        $this->em->clear();
+        [$university, $college, $institute, $department, $title, $subtitle] = $ids;
+
+        $points = fn (string $path, ?Teacher $as = null) => array_column($this->json('GET', $path, $as)['institutes'], 'points', 'name');
+        self::assertEquals(20, $points("/api/rating/organization/$university/institutes")['IT']);
+        // Points earned at one organization do not follow the teacher to another.
+        self::assertEquals(0, $points("/api/rating/organization/$college/institutes")['Design']);
+        // The list across organizations, which only a super admin sees.
+        $all = $points('/api/rating/institutes', $this->em->getRepository(Teacher::class)->findOneBy(['email' => 'super@example.test']));
+        self::assertEquals([20, 0], [$all['IT'], $all['Design']]);
+
+        $listed = function (string $path): array {
+            $rows = $this->json('GET', $path)['teachers'];
+            return array_combine(array_map(static fn ($r) => trim($r['fullName'] ?? $r['name']), $rows), array_map(static fn ($r) => (int) ($r['points'] ?? $r['point']), $rows));
+        };
+        self::assertSame(10, $listed("/api/rating/organization/$university/institutes/$institute/teachers")['Freelancer Person'] ?? null);
+        self::assertSame(0, $listed("/api/rating/organization/$college/institutes/$department/teachers")['Freelancer Person'] ?? null);
+        self::assertArrayHasKey('Person Freelancer', $listed("/api/rating/organization/$university/awards/$title/$subtitle/teachers"));
+    }
+
     public function testRatingRefusesAPositionOfAnotherOrganization(): void
     {
         $this->request('GET', sprintf('/api/rating/organization/%d/positions/%d/teachers', $this->college->getId(), $this->docent->getId()));
