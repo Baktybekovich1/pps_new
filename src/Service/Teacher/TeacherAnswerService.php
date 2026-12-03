@@ -41,6 +41,10 @@ class TeacherAnswerService
             throw new \RuntimeException('Выберите организацию, в которую добавляется награда.', 409);
         }
 
+        if (!$this->organizationContext->isWorkplace()) {
+            throw new \RuntimeException('Вы не работаете в этой организации, награду добавить нельзя.', 403);
+        }
+
         $subtitle = $this->questionSubtitleRepository->find($dto->subtitleId);
         if ($subtitle?->getOrganization()?->getId() !== $organization->getId()) {
             throw new \RuntimeException('Вопрос не найден в этой организации.', 404);
@@ -70,6 +74,10 @@ class TeacherAnswerService
 
     public function getAll(string $email, ?int $yearId = null): array
     {
+        if (!$this->organizationContext->isWorkplace()) {
+            return [];
+        }
+
         $teacher = $this->teacherRepository->findOneBy(['email' => $email]);
         $currentYear = $yearId ? $this->yearsRepository->find($yearId) : $this->yearsRepository->findCurrentYear();
         $stages = $this->stageRepository->findBy(['active' => true]);
