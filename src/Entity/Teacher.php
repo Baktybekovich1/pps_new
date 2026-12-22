@@ -42,6 +42,13 @@ class Teacher implements UserInterface
     #[Groups('teacher:read')]
     private ?string $middleName = null;
 
+    // The only thing that ties the account to a person in Bilimtrack.
+    #[ORM\Column(type: 'integer', unique: true, nullable: true)]
+    private ?int $bilimtrackUserId = null;
+
+    /** @var array<int, array{organizationId: int, academicUnitId: int|null}>|null as of the last login, in Bilimtrack ids */
+    #[ORM\Column(type: 'json', nullable: true)]
+    private ?array $bilimtrackWorkplaces = null;
 
     #[ORM\OneToMany(mappedBy: 'teacher', targetEntity: TeacherOrganization::class, cascade: ['persist', 'remove'], orphanRemoval: true)]
     #[Groups('teacher:read')]
@@ -170,6 +177,34 @@ class Teacher implements UserInterface
     public function setMiddleName(?string $m): self
     {
         $this->middleName = $m;
+        return $this;
+    }
+
+    public function getBilimtrackUserId(): ?int
+    {
+        return $this->bilimtrackUserId;
+    }
+
+    public function setBilimtrackUserId(?int $bilimtrackUserId): self
+    {
+        $this->bilimtrackUserId = $bilimtrackUserId;
+        return $this;
+    }
+
+    /**
+     * @return array<int, array{organizationId: int, academicUnitId: int|null}>|null
+     */
+    public function getBilimtrackWorkplaces(): ?array
+    {
+        return $this->bilimtrackWorkplaces;
+    }
+
+    /**
+     * @param array<int, array{organizationId: int, academicUnitId: int|null}>|null $workplaces
+     */
+    public function setBilimtrackWorkplaces(?array $workplaces): self
+    {
+        $this->bilimtrackWorkplaces = $workplaces;
         return $this;
     }
 

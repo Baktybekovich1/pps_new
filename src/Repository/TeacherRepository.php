@@ -39,6 +39,20 @@ class TeacherRepository extends ServiceEntityRepository
         return $qb->getQuery()->getResult();
     }
 
+    /**
+     * What a person coming from Bilimtrack is compared with.
+     *
+     * @return array<int, array{email: string, lastName: string|null, firstName: string|null}>
+     */
+    public function findUnlinkedIdentities(): array
+    {
+        return $this->createQueryBuilder('teacher')
+            ->select('teacher.email', 'teacher.lastName', 'teacher.firstName')
+            ->where('teacher.bilimtrackUserId IS NULL')
+            ->getQuery()
+            ->getArrayResult();
+    }
+
     public function findOneWorkingFor(int $id, ?Organization $organization): ?Teacher
     {
         $teacher = $this->find($id);

@@ -4,6 +4,9 @@
 # Put parameters here that don't need to change on each machine where the app is deployed
 # https://symfony.com/doc/current/best_practices.html#use-parameters-for-application-configuration
 parameters:
+  # An empty secret switches the login through Bilimtrack off.
+  env(BILIMTRACK_API_URL): 'https://api.bilimtrack.com/api/v1'
+  env(BILIMTRACK_SSO_SECRET): ''
   exceptions:
     App\Exception\UserAlreadyExistsException: { code: 409,hidden: false }
 

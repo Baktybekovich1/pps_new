@@ -36,6 +36,9 @@ class Organization
     #[Groups(['organization:read','teacher:read'])]
     private string $type = self::TYPE_COLLEGE;
 
+    #[ORM\Column(unique: true, nullable: true)]
+    private ?int $bilimtrackId = null;
+
     #[ORM\Column(length: 255, nullable: true)]
     private ?string $photoFilename = null;   // только имя файла
 
@@ -99,6 +102,18 @@ class Organization
             throw new \InvalidArgumentException('Unknown organization type: '.$type);
         }
         $this->type = $type;
+
+        return $this;
+    }
+
+    public function getBilimtrackId(): ?int
+    {
+        return $this->bilimtrackId;
+    }
+
+    public function setBilimtrackId(?int $bilimtrackId): self
+    {
+        $this->bilimtrackId = $bilimtrackId;
 
         return $this;
     }

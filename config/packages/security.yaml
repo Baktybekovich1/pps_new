@@ -50,6 +50,12 @@ security:
       stateless: true
       security: false
 
+    # Вход через Bilimtrack по одноразовому коду - без аутентификации
+    bilimtrack_login:
+      pattern: ^/api/auth/bilimtrack$
+      stateless: true
+      security: false
+
     # Teacher с JWT — единственный способ аутентификации
     api:
       pattern: ^/api
