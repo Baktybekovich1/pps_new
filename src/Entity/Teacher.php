@@ -126,15 +126,15 @@ class Teacher implements UserInterface
 
     public function setRoles(array $roles): static
     {
-        $this->roles = $roles;
+        // Admin rights are rows of OrganizationAdmin. Stored here, the role
+        // would open every organization.
+        $this->roles = array_values(array_diff($roles, ['ROLE_ADMIN']));
 
         return $this;
     }
 
     public function addRole(string $role): static
     {
-        // Admin rights are rows of OrganizationAdmin. Stored here, the role
-        // would open every organization.
         if ('ROLE_ADMIN' === $role) {
             throw new \InvalidArgumentException('ROLE_ADMIN is held per organization, see OrganizationAdmin.');
         }

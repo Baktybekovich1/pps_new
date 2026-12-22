@@ -4,6 +4,7 @@ namespace App\Service\Director;
 
 use App\Dto\Director\DirectorInstituteAnswerDto;
 use App\Dto\Director\DirectorInstituteDto;
+use App\Entity\Director;
 use App\Entity\InstituteAnswer;
 use App\Entity\Teacher;
 use App\Factory\Director\DirectorNameDtoFactory;
@@ -13,6 +14,7 @@ use App\Repository\InstituteQuestionSubtitleRepository;
 use App\Repository\TeacherOrganizationRepository;
 use App\Repository\YearsRepository;
 use Doctrine\ORM\EntityManagerInterface;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 
 class DirectorService
 {
@@ -44,10 +46,7 @@ class DirectorService
 
     public function getInstituteData(Teacher $teacher): DirectorInstituteDto
     {
-        $director = $this->directorRepository->findOneBy(['teacher' => $teacher]);
-        if (!$director) {
-            throw new \Exception("Вы не являетесь директором", 403);
-        }
+        $director = $this->directorOf($teacher);
 
         $institute = $director->getInstitute();
         $teachers = [];
@@ -75,10 +74,7 @@ class DirectorService
 
     public function updateInstitute(Teacher $teacher, int $teacherTotal): void
     {
-        $director = $this->directorRepository->findOneBy(['teacher' => $teacher]);
-        if (!$director) {
-            throw new \Exception("Access Denied", 403);
-        }
+        $director = $this->directorOf($teacher);
 
         $institute = $director->getInstitute();
         $institute->setTeacherTotal($teacherTotal);
@@ -87,10 +83,7 @@ class DirectorService
 
     public function getInstituteAnswers(Teacher $teacher): array
     {
-        $director = $this->directorRepository->findOneBy(['teacher' => $teacher]);
-        if (!$director) {
-            throw new \Exception("Access Denied", 403);
-        }
+        $director = $this->directorOf($teacher);
 
         $institute = $director->getInstitute();
         $currentYear = $this->yearsRepository->findCurrentYear();
@@ -129,19 +122,15 @@ class DirectorService
 
     public function updateInstituteAnswer(Teacher $teacher, int $answerId, string $link): void
     {
-        $director = $this->directorRepository->findOneBy(['teacher' => $teacher]);
+        $director = $this->directorOf($teacher);
         $currentYear = $this->yearsRepository->findCurrentYear();
-        $answer = null;
-        if ($director) {
-            $answer = $this->instituteAnswerRepository->findOneByIdAndInstituteAndYear(
-                $answerId,
-                $director->getInstitute(),
-                $currentYear
-            );
-        }
-
-        if (!$director || !$answer) {
-            throw new \Exception("Access Denied", 403);
+        $answer = $this->instituteAnswerRepository->findOneByIdAndInstituteAndYear(
+            $answerId,
+            $director->getInstitute(),
+            $currentYear
+        );
+        if (!$answer) {
+            throw new AccessDeniedHttpException('Access Denied', null, 403);
         }
 
         if ($answer->getAcademicYear() === null && $currentYear) {
@@ -169,10 +158,7 @@ class DirectorService
             throw new \Exception('Год заблокирован. Добавление наград недоступно.', 423);
         }
 
-        $director = $this->directorRepository->findOneBy(['teacher' => $teacher]);
-        if (!$director) {
-            throw new \Exception("Access Denied", 403);
-        }
+        $director = $this->directorOf($teacher);
 
         $subtitle = $this->subtitleRepository->find($subtitleId);
         if (!$subtitle) {
@@ -206,10 +192,7 @@ class DirectorService
      */
     public function getInstituteAwards(Teacher $teacher, ?int $yearId = null): array
     {
-        $director = $this->directorRepository->findOneBy(['teacher' => $teacher]);
-        if (!$director) {
-            throw new \Exception("Access Denied", 403);
-        }
+        $director = $this->directorOf($teacher);
 
         $institute = $director->getInstitute();
         $currentYear = $yearId ? $this->yearsRepository->find($yearId) : $this->yearsRepository->findCurrentYear();
@@ -234,10 +217,7 @@ class DirectorService
 
     public function removeTeacherFromInstitute(Teacher $teacher, int $targetTeacherId): void
     {
-        $director = $this->directorRepository->findOneBy(['teacher' => $teacher]);
-        if (!$director) {
-            throw new \Exception("Access Denied", 403);
-        }
+        $director = $this->directorOf($teacher);
 
         $institute = $director->getInstitute();
         $to = $this->teacherOrganizationRepository->findOneBy([
@@ -251,10 +231,20 @@ class DirectorService
         }
     }
 
+    /**
+     * Someone directing an institute in one organization is nobody's director
+     * while acting for another.
+     */
+    private function directorOf(Teacher $teacher): Director
+    {
+        // The code is for controllers that answer with it themselves.
+        return $this->directorRepository->findOneByTeacherInOrganization($teacher)
+            ?? throw new AccessDeniedHttpException('Вы не являетесь директором в выбранной организации.', null, 403);
+    }
+
     private function findOwnedAward(Teacher $teacher, int $answerId): \App\Entity\InstituteAnswer
     {
-        $director = $this->directorRepository->findOneBy(['teacher' => $teacher]);
-        if (!$director) throw new \Exception('Access Denied', 403);
+        $director = $this->directorOf($teacher);
 
         $currentYear = $this->yearsRepository->findCurrentYear();
         $answer = $this->instituteAnswerRepository->findOneByIdAndInstituteAndYear(

@@ -3,6 +3,7 @@
 namespace App\Repository;
 
 use App\Entity\Expert;
+use App\Tenant\OrganizationOwnedRepositoryTrait;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -16,6 +17,8 @@ use Doctrine\Persistence\ManagerRegistry;
  */
 class ExpertRepository extends ServiceEntityRepository
 {
+    use OrganizationOwnedRepositoryTrait;
+
     public function __construct(ManagerRegistry $registry)
     {
         parent::__construct($registry, Expert::class);

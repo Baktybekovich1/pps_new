@@ -3,7 +3,9 @@
 namespace App\Repository;
 
 use App\Entity\Director;
+use App\Entity\Teacher;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
+use Doctrine\ORM\QueryBuilder;
 use Doctrine\Persistence\ManagerRegistry;
 
 /**
@@ -45,6 +47,38 @@ class DirectorRepository extends ServiceEntityRepository
 //            ->getOneOrNullResult()
 //        ;
 //    }
+
+    /**
+     * Joining the institute applies the organization filter to it: a director
+     * belongs to an organization only through their institute.
+     */
+    public function findOneInOrganization(int $id): ?Director
+    {
+        return $this->inOrganization()
+            ->andWhere('director.id = :id')
+            ->setParameter('id', $id)
+            ->getQuery()
+            ->getOneOrNullResult();
+    }
+
+    /** The directorship someone holds in the organization they act for. */
+    public function findOneByTeacherInOrganization(Teacher $teacher): ?Director
+    {
+        return $this->inOrganization()
+            ->andWhere('director.teacher = :teacher')
+            ->setParameter('teacher', $teacher)
+            ->orderBy('director.id')
+            ->setMaxResults(1)
+            ->getQuery()
+            ->getOneOrNullResult();
+    }
+
+    private function inOrganization(): QueryBuilder
+    {
+        return $this->createQueryBuilder('director')
+            ->addSelect('institute')
+            ->innerJoin('director.institute', 'institute');
+    }
 
     public function save(Director $director): bool
     {
