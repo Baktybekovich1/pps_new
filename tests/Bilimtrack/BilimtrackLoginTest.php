@@ -19,6 +19,9 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 
 class BilimtrackLoginTest extends BilimtrackTestCase
 {
+    /** As Bilimtrack makes them: 32 random bytes in base64url. */
+    private const CODE = 'Ab3-_xYz0123456789Ab3-_xYz0123456789Ab3-_xY';
+
     /** @var array<int, array{method: string, url: string, options: array<string, mixed>}> */
     private array $calls = [];
     /** @var \Closure(): MockResponse */
@@ -74,8 +77,10 @@ class BilimtrackLoginTest extends BilimtrackTestCase
         self::assertCount(1, $this->calls);
         self::assertSame('POST', $this->calls[0]['method']);
         self::assertSame('https://api.bilimtrack.com/api/v1/auth/pps/exchange/', $this->calls[0]['url']);
-        self::assertSame('{"code":"one-time-code"}', $this->calls[0]['options']['body']);
-        self::assertContains('X-PPS-Secret: test-sso-secret', $this->calls[0]['options']['headers']);
+        self::assertSame(json_encode(['code' => self::CODE]), $this->calls[0]['options']['body']);
+        self::assertContains('Authorization: Bearer test-sso-secret', $this->calls[0]['options']['headers']);
+        // Bilimtrack's proxy writes unknown headers to its log.
+        self::assertStringNotContainsStringIgnoringCase('X-PPS', implode("\n", $this->calls[0]['options']['headers']));
         // A redirect would carry the secret to another host.
         self::assertSame(0, $this->calls[0]['options']['max_redirects']);
         self::assertEquals(5, $this->calls[0]['options']['timeout']);
@@ -276,11 +281,22 @@ class BilimtrackLoginTest extends BilimtrackTestCase
     public function testInvalidCodeIsRefused(): void
     {
         $this->bilimtrack = static fn () => new MockResponse('{"code":"invalid"}', ['http_code' => 400]);
-        $this->post(['code' => 'expired']);
+        $this->post(['code' => self::CODE]);
         $this->assertRefused(401, 'code_invalid');
 
         $this->calls = [];
-        foreach ([null, [], ['code' => ' '], ['code' => ['x']]] as $body) {
+        $wrong = [
+            null,
+            [],
+            ['code' => ' '],
+            ['code' => ['x']],
+            ['code' => substr(self::CODE, 1)],
+            ['code' => self::CODE.'A'],
+            ['code' => self::CODE."\n"],
+            ['code' => substr(self::CODE, 1).'+'],
+            ['code' => substr(self::CODE, 1).'я'],
+        ];
+        foreach ($wrong as $body) {
             $this->post($body);
             $this->assertRefused(401, 'code_invalid');
         }
@@ -292,6 +308,7 @@ class BilimtrackLoginTest extends BilimtrackTestCase
         $answers = [
             'timeout' => static fn () => throw new TimeoutException('Idle timeout'),
             'error' => static fn () => new MockResponse('oops', ['http_code' => 500]),
+            'unauthorized' => static fn () => new MockResponse('{}', ['http_code' => 401]),
             'wrong secret' => static fn () => new MockResponse('{}', ['http_code' => 403]),
             'redirect' => static fn () => new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location: https://elsewhere.test/']]),
             'not json' => static fn () => new MockResponse('<html>'),
@@ -300,7 +317,7 @@ class BilimtrackLoginTest extends BilimtrackTestCase
         ];
         foreach ($answers as $case => $answer) {
             $this->bilimtrack = $answer;
-            $this->post(['code' => 'one-time-code']);
+            $this->post(['code' => self::CODE]);
             self::assertSame(503, $this->client->getResponse()->getStatusCode(), $case);
             $this->assertRefused(503, 'bilimtrack_unavailable');
         }
@@ -331,7 +348,7 @@ class BilimtrackLoginTest extends BilimtrackTestCase
         $this->client->request('POST', '/api/auth/bilimtrack', [], [], [
             'CONTENT_TYPE' => 'application/json',
             'HTTP_AUTHORIZATION' => 'Bearer stale',
-        ], '{"code":"one-time-code"}');
+        ], json_encode(['code' => self::CODE]));
 
         self::assertResponseStatusCodeSame(200);
     }
@@ -439,7 +456,7 @@ class BilimtrackLoginTest extends BilimtrackTestCase
     private function login(array $profile): void
     {
         $this->bilimtrack = fn () => $this->profile($profile);
-        $this->post(['code' => 'one-time-code']);
+        $this->post(['code' => self::CODE]);
     }
 
     /**

@@ -186,7 +186,7 @@ class BilimtrackLinkCommandTest extends BilimtrackTestCase
     public function testLinkMadeAfterTheCheckIsNotOverwritten(string $sql): void
     {
         $empty = $this->teacher('empty@example.test', 'Первый', 'Иван', 501);
-        $this->em->clear();
+        $this->linkFirstTo(400);
         file_put_contents($this->file, json_encode([
             'organizations' => ['20' => $this->unmapped->getId()],
             'institutes' => ['82' => $this->muitUnit->getId()],
@@ -214,7 +214,7 @@ class BilimtrackLinkCommandTest extends BilimtrackTestCase
         $expected = null;
         try {
             (new Application(static::$kernel))->find('app:bilimtrack:link')
-                ->run(new ArrayInput(['file' => $this->file, '--replace-empty' => true]), $output);
+                ->run(new ArrayInput(['file' => $this->file, '--replace-empty' => true, '--relink' => true]), $output);
         } catch (\RuntimeException $e) {
             $expected = $e->getMessage();
         }
@@ -223,6 +223,7 @@ class BilimtrackLinkCommandTest extends BilimtrackTestCase
         $after = $this->state();
         $this->db->executeStatement('UPDATE teacher SET bilimtrack_user_id = NULL');
         $this->db->executeStatement('UPDATE teacher SET bilimtrack_user_id = 501 WHERE id = ?', [$empty->getId()]);
+        $this->linkFirstTo(400);
         $this->db->executeStatement('UPDATE organization SET bilimtrack_id = NULL WHERE id = ?', [$this->unmapped->getId()]);
         $this->db->executeStatement('UPDATE institute SET bilimtrack_unit_id = NULL');
         $this->db->executeStatement($sql);
@@ -235,6 +236,7 @@ class BilimtrackLinkCommandTest extends BilimtrackTestCase
     public static function changesAfterTheCheck(): iterable
     {
         yield 'the account got another person' => ["UPDATE teacher SET bilimtrack_user_id = 600 WHERE email = 'second@example.test'"];
+        yield 'the relinked account got yet another person' => ["UPDATE teacher SET bilimtrack_user_id = 600 WHERE email = 'first@example.test'"];
         yield 'the organization got another id' => ["UPDATE organization SET bilimtrack_id = 30 WHERE name = 'Другая'"];
         yield 'the institute got another id' => ["UPDATE institute SET bilimtrack_unit_id = 90 WHERE name = 'Институт'"];
         yield 'the empty account got another person' => ["UPDATE teacher SET bilimtrack_user_id = 600 WHERE email = 'empty@example.test'"];
@@ -249,6 +251,92 @@ class BilimtrackLinkCommandTest extends BilimtrackTestCase
 
         self::assertSame(1, $this->link(['teachers' => ['501' => $this->first->getId()]], ['--replace-empty' => true])->getStatusCode());
         self::assertSame($before, $this->state());
+    }
+
+    public function testRelinkMovesTheTeacherToTheMergedAccount(): void
+    {
+        $this->linkFirstTo(400);
+        $this->pendingRequest(501);
+        $before = $this->state();
+        $links = ['teachers' => ['501' => $this->first->getId(), '502' => $this->second->getId()]];
+        $move = sprintf('account %d Иван Первый', $this->first->getId());
+
+        self::assertSame(1, $this->link($links)->getStatusCode());
+        self::assertSame($before, $this->state());
+
+        $this->em->clear();
+        $dryRun = $this->link($links, ['--relink' => true, '--dry-run' => true]);
+        $dryRun->assertCommandIsSuccessful();
+        self::assertStringContainsString($move, $dryRun->getDisplay());
+        self::assertStringContainsString('400 → 501', $dryRun->getDisplay());
+        self::assertSame($before, $this->state());
+
+        $this->em->clear();
+        $tester = $this->link($links, ['--relink' => true]);
+        $tester->assertCommandIsSuccessful();
+        self::assertStringContainsString($move, $tester->getDisplay());
+        self::assertStringContainsString('400 → 501', $tester->getDisplay());
+        self::assertStringContainsString('teachers: 1 new, 0 already linked, 1 relinked', $tester->getDisplay());
+        self::assertSame(501, $this->column($this->first, 'bilimtrack_user_id'));
+        self::assertSame(502, $this->column($this->second, 'bilimtrack_user_id'));
+        self::assertSame(0, $this->rows('bilimtrack_link_request'));
+
+        $this->em->clear();
+        $again = $this->link($links, ['--relink' => true]);
+        $again->assertCommandIsSuccessful();
+        self::assertStringContainsString('teachers: 0 new, 2 already linked', $again->getDisplay());
+    }
+
+    public function testRelinkTakesTheIdFromAnEmptyAccountOnlyTogetherWithReplaceEmpty(): void
+    {
+        $this->linkFirstTo(400);
+        $empty = $this->teacher('empty@example.test', 'Первый', 'Иван', 501);
+        $this->em->clear();
+        $before = $this->state();
+        $links = ['teachers' => ['501' => $this->first->getId()]];
+
+        foreach ([['--relink' => true], ['--replace-empty' => true]] as $options) {
+            $this->em->clear();
+            self::assertSame(1, $this->link($links, $options)->getStatusCode());
+            self::assertSame($before, $this->state());
+        }
+
+        $this->em->clear();
+        $tester = $this->link($links, ['--relink' => true, '--replace-empty' => true]);
+        $tester->assertCommandIsSuccessful();
+        self::assertStringContainsString('teachers: 0 new, 0 already linked, 1 moved, 1 relinked', $tester->getDisplay());
+        self::assertSame(501, $this->column($this->first, 'bilimtrack_user_id'));
+        self::assertNull($this->column($empty, 'bilimtrack_user_id'));
+    }
+
+    public function testRelinkRefusesWhatItMustNotTouch(): void
+    {
+        $this->linkFirstTo(400);
+        $used = $this->teacher('used@example.test', 'Третий', 'Иван', 501);
+        $this->db->executeStatement('INSERT INTO teacher_answer (teacher_id, active) VALUES (?, true)', [$used->getId()]);
+        $empty = $this->teacher('empty@example.test', 'Четвёртый', 'Иван', 503);
+        $this->db->executeStatement('UPDATE institute SET bilimtrack_unit_id = 82 WHERE id = ?', [$this->muitUnit->getId()]);
+        $this->em->clear();
+        $before = $this->state();
+
+        $refused = [
+            'an account in use holds the id' => ['teachers' => ['501' => $this->first->getId()]],
+            'the empty holder is in the file itself' => ['teachers' => ['503' => $this->first->getId(), '504' => $empty->getId()]],
+            'one bad line stops the rest' => ['teachers' => ['505' => $this->first->getId(), '506' => 9999]],
+            'organizations' => ['organizations' => ['20' => $this->muit->getId()]],
+            'institutes' => ['institutes' => ['83' => $this->muitUnit->getId()]],
+        ];
+        foreach ($refused as $case => $links) {
+            $this->em->clear();
+            self::assertSame(1, $this->link($links, ['--relink' => true, '--replace-empty' => true])->getStatusCode(), $case);
+            self::assertSame($before, $this->state(), $case);
+        }
+    }
+
+    private function linkFirstTo(int $bilimtrackId): void
+    {
+        $this->db->executeStatement('UPDATE teacher SET bilimtrack_user_id = ? WHERE id = ?', [$bilimtrackId, $this->first->getId()]);
+        $this->em->clear();
     }
 
     public function testEveryBilimtrackOrganizationHasToBeLinked(): void

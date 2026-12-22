@@ -22,9 +22,12 @@ use Symfony\Component\Console\Style\SymfonyStyle;
  * {"organizations": {"18": 1}, "institutes": {"82": 5}, "teachers": {"501": 7}}.
  *
  * Nothing is written unless every line is valid. An existing link is never
- * changed to another one, so the same file may be loaded again. The exception
- * is --replace-empty: someone who signed in before the file was loaded got a
- * new empty account, and their link moves from it to the account in the file.
+ * changed to another one, so the same file may be loaded again. There are two
+ * exceptions, both for teachers only:
+ *  --replace-empty  someone who signed in before the file was loaded got a new
+ *                   empty account; their link moves from it to the one in the file;
+ *  --relink         someone's Bilimtrack account was merged into another one;
+ *                   their account here follows to the new id.
  */
 #[AsCommand(
     name: 'app:bilimtrack:link',
@@ -56,7 +59,8 @@ class BilimtrackLinkCommand extends Command
         $this
             ->addArgument('file', InputArgument::REQUIRED, 'JSON file with the links')
             ->addOption('dry-run', null, InputOption::VALUE_NONE, 'Check the file and print the counts, change nothing')
-            ->addOption('replace-empty', null, InputOption::VALUE_NONE, 'Take a teacher\'s link away from an account that was never used');
+            ->addOption('replace-empty', null, InputOption::VALUE_NONE, 'Take a teacher\'s link away from an account that was never used')
+            ->addOption('relink', null, InputOption::VALUE_NONE, 'Move a teacher linked to another Bilimtrack id to the id from the file');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
@@ -75,6 +79,7 @@ class BilimtrackLinkCommand extends Command
         $counts = [];
         $changes = [];
         $holders = [];
+        $previous = [];
         foreach (array_diff(array_keys($links), array_keys(self::SECTIONS)) as $unknown) {
             $errors[] = sprintf('Unknown section "%s".', $unknown);
         }
@@ -84,12 +89,21 @@ class BilimtrackLinkCommand extends Command
                 $errors[] = sprintf('%s: expected an object.', $section);
                 continue;
             }
-            $replaceEmpty = 'teachers' === $section && $input->getOption('replace-empty');
-            [$new, $moved, $sectionErrors] = $this->check($section, $class, $field, $entries, $replaceEmpty);
+            $teachers = 'teachers' === $section;
+            [$new, $moved, $relinked, $sectionErrors] = $this->check(
+                $section,
+                $class,
+                $field,
+                $entries,
+                $teachers && $input->getOption('replace-empty'),
+                $teachers && $input->getOption('relink'),
+            );
             $changes[$section] = $new;
             $holders += $moved;
-            $counts[] = sprintf('%s: %d new, %d already linked', $section, count($new) - count($moved), count($entries) - count($new))
-                .([] === $moved ? '' : sprintf(', %d moved', count($moved)));
+            $previous[$section] = $relinked;
+            $counts[] = sprintf('%s: %d new, %d already linked', $section, count(array_diff_key($new, $moved, $relinked)), count($entries) - count($new))
+                .([] === $moved ? '' : sprintf(', %d moved', count($moved)))
+                .([] === $relinked ? '' : sprintf(', %d relinked', count($relinked)));
             array_push($errors, ...$sectionErrors);
         }
         if ([] === $errors && [] !== ($links['organizations'] ?? [])) {
@@ -107,13 +121,18 @@ class BilimtrackLinkCommand extends Command
         foreach ($holders as $bilimtrackId => $holder) {
             $io->text(sprintf('%d: account %d → account %d', $bilimtrackId, $holder->getId(), $changes['teachers'][$bilimtrackId]->getId()));
         }
+        foreach ($previous['teachers'] as $bilimtrackId => $oldId) {
+            /** @var Teacher $teacher */
+            $teacher = $changes['teachers'][$bilimtrackId];
+            $io->text(sprintf('account %d %s: %d → %d', $teacher->getId(), $teacher, $oldId, $bilimtrackId));
+        }
         if ($input->getOption('dry-run')) {
             $io->note('Dry run, nothing was changed.');
 
             return Command::SUCCESS;
         }
 
-        $this->entityManager->wrapInTransaction(function () use ($changes, $holders, $links) {
+        $this->entityManager->wrapInTransaction(function () use ($changes, $holders, $previous, $links) {
             foreach ($holders as $bilimtrackId => $holder) {
                 // The person may be using the account right now. The lock keeps
                 // new rows from referring to it until the link has moved.
@@ -134,7 +153,7 @@ class BilimtrackLinkCommand extends Command
                     // A super admin may have approved a request since the check.
                     $this->entityManager->lock($entity, LockMode::PESSIMISTIC_WRITE);
                     $this->entityManager->refresh($entity);
-                    if (null !== $metadata->getFieldValue($entity, $field)) {
+                    if ($metadata->getFieldValue($entity, $field) !== ($previous[$section][$bilimtrackId] ?? null)) {
                         throw new \RuntimeException(sprintf('%s: the record for %d has just been linked. Nothing was changed.', $section, $bilimtrackId));
                     }
                     $metadata->setFieldValue($entity, $field, $bilimtrackId);
@@ -155,15 +174,16 @@ class BilimtrackLinkCommand extends Command
      * @param class-string $class
      * @param array<mixed> $entries
      *
-     * @return array{array<int, object>, array<int, Teacher>, string[]} entities to link by Bilimtrack id,
-     *                                                                  empty accounts that give theirs up, and what is wrong
+     * @return array{array<int, object>, array<int, Teacher>, array<int, int>, string[]} by Bilimtrack id: entities to link,
+     *     empty accounts that give it up, ids the entities had before; and what is wrong
      */
-    private function check(string $section, string $class, string $field, array $entries, bool $replaceEmpty): array
+    private function check(string $section, string $class, string $field, array $entries, bool $replaceEmpty, bool $relink): array
     {
         $repository = $this->entityManager->getRepository($class);
         $metadata = $this->entityManager->getClassMetadata($class);
         $new = [];
         $moved = [];
+        $relinked = [];
         $errors = [];
         $seen = [];
 
@@ -188,7 +208,7 @@ class BilimtrackLinkCommand extends Command
             if ($current === $bilimtrackId) {
                 continue;
             }
-            if (null !== $current) {
+            if (null !== $current && !$relink) {
                 $errors[] = sprintf('%s: already linked to %d.', $line, $current);
                 continue;
             }
@@ -202,15 +222,22 @@ class BilimtrackLinkCommand extends Command
                     $errors[] = sprintf('%s: already linked to account %d, which is empty (see --replace-empty).', $line, $holder->getId());
                     continue;
                 }
+                if (in_array($holder->getId(), $entries, true)) {
+                    $errors[] = sprintf('%s: held by account %d, which is in the file itself.', $line, $holder->getId());
+                    continue;
+                }
                 $moved[$bilimtrackId] = $holder;
             } elseif (null !== $holder) {
                 $errors[] = $line.': this Bilimtrack id is already linked to another record.';
                 continue;
             }
+            if (null !== $current) {
+                $relinked[$bilimtrackId] = $current;
+            }
             $new[$bilimtrackId] = $entity;
         }
 
-        return [$new, $moved, $errors];
+        return [$new, $moved, $relinked, $errors];
     }
 
     /**
