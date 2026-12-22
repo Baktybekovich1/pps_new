@@ -9,6 +9,8 @@ parameters:
     paths:
         - src
         - tests
+    scanDirectories:
+        - migrations
     bootstrapFiles:
         - vendor/bin/.phpunit/phpunit-9.6-0/vendor/autoload.php
     doctrine:

@@ -42,7 +42,7 @@ readonly class AdminService
         }
         $teacher = $director->getTeacher();
         if ($this->directorRepository->directorCount($teacher->getId()) <= 1) {
-            $teacher->setRoles(["ROLE_TEACHER"]);
+            $teacher->removeRole('ROLE_DIRECTOR');
         }
         $this->teacherRepository->save($teacher);
         return $this->directorRepository->remove($director);

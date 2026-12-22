@@ -23,19 +23,15 @@ class GetRoleController extends AbstractController
             return $this->json(['role' => 'visitor']);
         }
 
-        $roles = $teacher->getRoles();
-
-        if (in_array("ROLE_ADMIN", $roles)) {
-            $role = "admin";
-        } else if (in_array("ROLE_DIRECTOR", $roles)) {
-            $role = "director";
-        } else if (in_array("ROLE_EXPERT", $roles)) {
-            $role = "expert";
-        } else if (in_array("ROLE_TEACHER", $roles)) {
-            $role = "teacher";
-        } else {
-            $role = "visitor";
-        }
+        // Highest first. Admin rights depend on the organization the caller acts
+        // for, so they are asked for rather than read from the account.
+        $stored = $teacher->getRoles();
+        $roles = array_keys(array_filter([
+            'admin' => $this->isGranted('ROLE_ADMIN'),
+            'director' => in_array('ROLE_DIRECTOR', $stored, true),
+            'expert' => in_array('ROLE_EXPERT', $stored, true),
+            'teacher' => in_array('ROLE_TEACHER', $stored, true),
+        ]));
 
         // The organization the caller acts for — named by the X-Organization-Id
         // header, or implied by a single membership — and the ones they may
@@ -44,7 +40,8 @@ class GetRoleController extends AbstractController
         $describe = static fn ($o) => ['id' => $o->getId(), 'name' => $o->getName(), 'type' => $o->getType()];
 
         return $this->json([
-            'role' => $role,
+            'role' => $roles[0] ?? 'visitor',
+            'roles' => $roles,
             'isSuperAdmin' => $this->organizationContext->isCrossOrganization(),
             'organization' => null === $organization ? null : $describe($organization),
             'organizations' => array_values(array_map($describe, $this->organizationContext->available())),
