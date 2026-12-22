@@ -45,6 +45,22 @@ class OrganizationRepository extends ServiceEntityRepository
         return $this->findBy(['id' => array_filter($ids)], ['id' => 'ASC']);
     }
 
+    /**
+     * Ids of the organizations where someone is an admin, a director or an
+     * expert, rather than only works.
+     *
+     * @return int[]
+     */
+    public function findIdsOfResponsible(Teacher $teacher): array
+    {
+        return $this->getEntityManager()->getConnection()->fetchFirstColumn(
+            'SELECT organization_id FROM organization_admin WHERE teacher_id = :teacher
+             UNION SELECT organization_id FROM expert WHERE teacher_id = :teacher
+             UNION SELECT i.organization_id FROM director d JOIN institute i ON i.id = d.institute_id WHERE d.teacher_id = :teacher',
+            ['teacher' => $teacher->getId()]
+        );
+    }
+
 //    /**
 //     * @return Organization[] Returns an array of Organization objects
 //     */

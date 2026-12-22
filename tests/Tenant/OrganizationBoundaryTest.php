@@ -243,6 +243,68 @@ class OrganizationBoundaryTest extends WebTestCase
         self::assertResponseIsSuccessful();
     }
 
+    public function testRolesAreThoseHeldInTheChosenOrganization(): void
+    {
+        // Mixed is admin of Alpha, director and expert in Beta.
+        self::assertSame(['admin', 'teacher'], $this->role($this->mixed, $this->orgA)['roles']);
+        self::assertSame(['director', 'expert', 'teacher'], $this->role($this->mixed, $this->orgB)['roles']);
+        self::assertSame(['teacher'], $this->role($this->mixed)['roles']);
+    }
+
+    public function testDirectorWithoutTheTeacherRoleIsATeacherElsewhere(): void
+    {
+        // Appointing a director used to replace every other role.
+        $director = $this->teacher('director@example.test', ['ROLE_DIRECTOR'], [$this->instituteA]);
+        $this->director($director, $this->instituteB);
+
+        self::assertSame('director', $this->role($director, $this->orgB)['role']);
+        foreach ([$this->orgA, null] as $actingFor) {
+            $answer = $this->role($director, $actingFor);
+            self::assertSame('teacher', $answer['role']);
+            self::assertSame(['teacher'], $answer['roles']);
+        }
+    }
+
+    public function testDirectorOfASingleOrganizationNeedsNoHeader(): void
+    {
+        $director = $this->teacher('director@example.test', ['ROLE_DIRECTOR'], []);
+        $this->director($director, $this->instituteB);
+        $this->currentYear($this->orgB);
+
+        $answer = $this->role($director);
+        self::assertSame('director', $answer['role']);
+        self::assertSame('Beta', $answer['organization']['name']);
+
+        foreach (['/api/director/institute', '/api/director/institute/answers', '/api/director/institute/awards'] as $path) {
+            $this->request('GET', $path, $director);
+            self::assertResponseIsSuccessful($path);
+        }
+    }
+
+    public function testOrganizationsSomeoneIsResponsibleForComeFirst(): void
+    {
+        $orgC = $this->save((new Organization())->setName('Gamma'));
+        $instituteC = $this->save((new Institute())->setName('Institute C')->setOrganization($orgC));
+
+        $director = $this->teacher('director@example.test', ['ROLE_DIRECTOR'], [$this->instituteA, $this->instituteB, $instituteC]);
+        $this->director($director, $instituteC);
+        $admin = $this->teacher('admin-c@example.test', ['ROLE_TEACHER'], [$this->instituteA, $this->instituteB, $instituteC]);
+        $this->save(new OrganizationAdmin($admin, $orgC));
+        $expert = $this->teacher('expert@example.test', ['ROLE_EXPERT'], [$this->instituteA, $this->instituteB]);
+        $this->em->getConnection()->insert('expert', ['teacher_id' => $expert->getId(), 'organization_id' => $orgC->getId(), 'job_title' => 'x']);
+        $this->director($this->super, $instituteC);
+        $teacher = $this->teacher('plain@example.test', ['ROLE_TEACHER'], [$this->instituteA, $this->instituteB, $instituteC]);
+
+        $names = fn (Teacher $who, ?Organization $actingFor = null) => array_column($this->role($who, $actingFor)['organizations'], 'name');
+
+        foreach ([$director, $admin, $expert, $this->super] as $who) {
+            foreach ([null, $this->orgA] as $actingFor) {
+                self::assertSame(['Gamma', 'Alpha', 'Beta'], $names($who, $actingFor), $who->getEmail());
+            }
+        }
+        self::assertSame(['Alpha', 'Beta', 'Gamma'], $names($teacher));
+    }
+
     public function testEveryPlaceWhereSomeoneActsIsOfferedWhicheverIsChosen(): void
     {
         $orgC = $this->save((new Organization())->setName('Gamma'));
@@ -279,6 +341,14 @@ class OrganizationBoundaryTest extends WebTestCase
         $teacher = (new Teacher())->setRoles(['ROLE_ADMIN', 'ROLE_TEACHER', 'ROLE_SUPER_ADMIN']);
 
         self::assertSame(['ROLE_TEACHER', 'ROLE_SUPER_ADMIN'], $teacher->getRoles());
+    }
+
+    private function role(Teacher $teacher, ?Organization $actingFor = null): array
+    {
+        $this->request('GET', '/api/get/role', $teacher, $actingFor);
+        self::assertResponseIsSuccessful();
+
+        return json_decode($this->client->getResponse()->getContent(), true);
     }
 
     private function freeze(int $award, Teacher $as, Organization $actingFor): void
