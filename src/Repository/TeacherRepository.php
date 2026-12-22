@@ -86,26 +86,6 @@ class TeacherRepository extends ServiceEntityRepository
     }
 
     /**
-     * The account with this email whatever its case. If several differ only in
-     * case, one of them has to match exactly.
-     */
-    public function findOneByEmailIgnoringCase(string $email): ?Teacher
-    {
-        $exact = $this->findOneBy(['email' => $email]);
-        if (null !== $exact) {
-            return $exact;
-        }
-
-        $found = $this->createQueryBuilder('teacher')
-            ->where('LOWER(teacher.email) = :email')
-            ->setParameter('email', mb_strtolower($email))
-            ->getQuery()
-            ->getResult();
-
-        return 1 === count($found) ? $found[0] : null;
-    }
-
-    /**
      * Whether anything was ever recorded for the account or entrusted to it.
      * Workplaces do not count: people fill them in at the first login.
      */
