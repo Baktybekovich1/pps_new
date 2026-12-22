@@ -2,9 +2,7 @@
 
 namespace App\Controller\Auth;
 
-use App\Entity\Teacher;
 use App\Repository\TeacherRepository;
-use Doctrine\ORM\EntityManagerInterface;
 use League\OAuth2\Client\Provider\Google;
 use Lexik\Bundle\JWTAuthenticationBundle\Services\JWTTokenManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
@@ -18,7 +16,6 @@ class GoogleController extends AbstractController
 
     public function __construct(
         private TeacherRepository        $repo,
-        private EntityManagerInterface   $em,
         private JWTTokenManagerInterface $jwt
     )
     {
@@ -61,17 +58,18 @@ class GoogleController extends AbstractController
             return $this->json(['error' => 'Email not provided'], 401);
         }
 
-        $teacher = $this->repo->findOneBy(['email' => $email]);
+        $teacher = $this->repo->findOneByEmailIgnoringCase($email);
 
         if (!$teacher) {
-            $teacher = (new Teacher())
-                ->setEmail($email)
-                ->setFirstName($googleUser->getFirstName() ?? '')
-                ->setLastName($googleUser->getLastName() ?? '')
-                ->setRoles(['ROLE_TEACHER']);
-
-            $this->em->persist($teacher);
-            $this->em->flush();
+            // Новые аккаунты заводит только вход через Bilimtrack: созданный
+            // здесь не был бы ни с кем связан. Браузер показывает этот ответ
+            // как есть, поэтому кириллица не экранируется.
+            return $this->json(
+                ['error' => 'Аккаунт с этой почтой не найден. Войдите через Bilimtrack.'],
+                401,
+                [],
+                ['json_encode_options' => JSON_UNESCAPED_UNICODE]
+            );
         }
 
         $jwt = $this->jwt->create($teacher);

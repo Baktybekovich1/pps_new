@@ -32,6 +32,10 @@ final class Version20261222000000 extends AbstractMigration
         $this->addSql('ALTER TABLE organization ADD bilimtrack_id INT DEFAULT NULL');
         $this->addSql('CREATE UNIQUE INDEX UNIQ_C1EE637C35C0D192 ON organization (bilimtrack_id)');
         foreach (self::ORGANIZATIONS as $name => $bilimtrackId) {
+            $this->warnIf(
+                false === $this->connection->fetchOne('SELECT 1 FROM organization WHERE name = ?', [$name]),
+                sprintf('Organization "%s" was not found and is not linked to Bilimtrack id %d. Link it with app:bilimtrack:link.', $name, $bilimtrackId)
+            );
             $this->addSql('UPDATE organization SET bilimtrack_id = ? WHERE name = ?', [$bilimtrackId, $name]);
         }
 

@@ -7,6 +7,7 @@ use App\Entity\QuestionTitle;
 use App\Entity\Stage;
 use App\Entity\Teacher;
 use App\Entity\Years;
+use App\Tenant\OrganizationContext;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -51,6 +52,48 @@ class TeacherRepository extends ServiceEntityRepository
             ->where('teacher.bilimtrackUserId IS NULL')
             ->getQuery()
             ->getArrayResult();
+    }
+
+    /**
+     * The account with this email whatever its case. If several differ only in
+     * case, one of them has to match exactly.
+     */
+    public function findOneByEmailIgnoringCase(string $email): ?Teacher
+    {
+        $exact = $this->findOneBy(['email' => $email]);
+        if (null !== $exact) {
+            return $exact;
+        }
+
+        $found = $this->createQueryBuilder('teacher')
+            ->where('LOWER(teacher.email) = :email')
+            ->setParameter('email', mb_strtolower($email))
+            ->getQuery()
+            ->getResult();
+
+        return 1 === count($found) ? $found[0] : null;
+    }
+
+    /**
+     * Whether anything was ever recorded for the account or entrusted to it.
+     * Workplaces do not count: people fill them in at the first login.
+     */
+    public function isInUse(Teacher $teacher): bool
+    {
+        if (in_array(OrganizationContext::ROLE_CROSS_ORGANIZATION, $teacher->getRoles(), true)) {
+            return true;
+        }
+
+        // Plain SQL, because the organization filter would hide rows.
+        return (bool) $this->getEntityManager()->getConnection()->fetchOne(
+            'SELECT EXISTS (SELECT 1 FROM teacher_answer WHERE teacher_id = :id)
+                 OR EXISTS (SELECT 1 FROM results_of_year WHERE teacher_id = :id)
+                 OR EXISTS (SELECT 1 FROM director WHERE teacher_id = :id)
+                 OR EXISTS (SELECT 1 FROM expert WHERE teacher_id = :id)
+                 OR EXISTS (SELECT 1 FROM expert_adjustment WHERE target_teacher_id = :id)
+                 OR EXISTS (SELECT 1 FROM organization_admin WHERE teacher_id = :id)',
+            ['id' => $teacher->getId()]
+        );
     }
 
     public function findOneWorkingFor(int $id, ?Organization $organization): ?Teacher

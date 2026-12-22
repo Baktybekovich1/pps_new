@@ -153,14 +153,13 @@ class BilimtrackLoginService
     private function resemblesUnlinkedAccount(BilimtrackProfile $p): bool
     {
         $email = mb_strtolower($p->email);
-        $name = NameKey::of($p->lastName, $p->firstName);
 
         foreach ($this->teacherRepository->findUnlinkedIdentities() as $account) {
             $last = $account['lastName'] ?? '';
             $first = $account['firstName'] ?? '';
             if (
                 ('' !== $email && mb_strtolower(trim($account['email'])) === $email)
-                || ('' !== $name && in_array($name, [NameKey::of($last, $first), NameKey::of($first, $last)], true))
+                || NameKey::similar($p->lastName, $p->firstName, $last, $first)
             ) {
                 return true;
             }
