@@ -6,6 +6,7 @@ use App\Entity\BilimtrackLinkRequest;
 use App\Exception\BilimtrackUnavailable;
 use App\Repository\BilimtrackLinkRequestRepository;
 use App\Repository\TeacherRepository;
+use App\Service\Admin\UserRolesService;
 use App\Tenant\OrganizationFilterConfigurator;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\LockMode;
@@ -25,6 +26,7 @@ class LinkRequestService
         private readonly BilimtrackLinkRequestRepository $linkRequestRepository,
         private readonly TeacherRepository               $teacherRepository,
         private readonly BilimtrackLoginService          $loginService,
+        private readonly UserRolesService                $userRolesService,
         private readonly OrganizationFilterConfigurator  $isolation,
     )
     {
@@ -36,14 +38,16 @@ class LinkRequestService
     public function list(): array
     {
         return $this->isolation->withoutIsolation(function () {
-            $requests = $this->linkRequestRepository->findBy([], ['createdAt' => 'ASC', 'id' => 'ASC']);
+            $requests = $this->linkRequestRepository->findPending();
             $accounts = [] === $requests ? [] : $this->teacherRepository->findUnlinkedIdentities();
 
             $candidates = [];
             foreach ($requests as $i => $request) {
                 $candidates[$i] = $this->loginService->similarAccounts($this->profile($request), $accounts);
             }
-            $answers = $this->teacherRepository->countAnswers(array_column(array_merge(...$candidates), 'id'));
+            $candidateIds = array_column(array_merge(...$candidates), 'id');
+            $answers = $this->teacherRepository->countAnswers($candidateIds);
+            $rights = $this->userRolesService->rights($candidateIds);
 
             return array_map(static fn (BilimtrackLinkRequest $request, array $similar) => [
                 'id' => $request->getId(),
@@ -55,6 +59,8 @@ class LinkRequestService
                     'fullName' => TeacherRepository::fullName($account),
                     'email' => $account['email'],
                     'answers' => $answers[$account['id']] ?? 0,
+                    // Linking hands these over as well.
+                    'rights' => $rights[$account['id']] ?? [],
                 ], $similar),
             ], $requests, $candidates);
         });

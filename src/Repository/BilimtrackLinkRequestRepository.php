@@ -3,6 +3,7 @@
 namespace App\Repository;
 
 use App\Entity\BilimtrackLinkRequest;
+use App\Entity\Teacher;
 use App\Service\Bilimtrack\BilimtrackProfile;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\DBAL\ArrayParameterType;
@@ -39,6 +40,24 @@ class BilimtrackLinkRequestRepository extends ServiceEntityRepository
             ],
             ['profile' => Types::JSON, 'now' => Types::DATETIME_IMMUTABLE]
         );
+    }
+
+    /**
+     * Without people who have got an account in another way since.
+     *
+     * @return BilimtrackLinkRequest[]
+     */
+    public function findPending(): array
+    {
+        return $this->createQueryBuilder('request')
+            ->where('NOT EXISTS (
+                SELECT teacher.id FROM '.Teacher::class.' teacher
+                WHERE teacher.bilimtrackUserId = request.bilimtrackUserId
+            )')
+            ->orderBy('request.createdAt')
+            ->addOrderBy('request.id')
+            ->getQuery()
+            ->getResult();
     }
 
     /**

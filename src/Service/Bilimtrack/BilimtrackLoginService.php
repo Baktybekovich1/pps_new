@@ -44,6 +44,8 @@ class BilimtrackLoginService
             if (null !== $teacher) {
                 $this->refresh($teacher, $p);
                 $this->entityManager->flush();
+                // Submitted while the link was being made: nothing to decide any more.
+                $this->linkRequestRepository->removeFor([$p->userId]);
 
                 return $teacher;
             }

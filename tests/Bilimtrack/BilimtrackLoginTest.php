@@ -342,6 +342,18 @@ class BilimtrackLoginTest extends BilimtrackTestCase
         self::assertSame([101], $this->db->fetchFirstColumn('SELECT bilimtrack_user_id FROM bilimtrack_link_request'));
     }
 
+    public function testLinkedTeacherLeavesNoPendingRequest(): void
+    {
+        $this->teacher('mine@example.test', 'Новиков', 'Пётр', 100);
+        $this->pendingRequest(100);
+        $this->pendingRequest(101);
+
+        $this->login([]);
+
+        self::assertResponseIsSuccessful();
+        self::assertSame([101], $this->db->fetchFirstColumn('SELECT bilimtrack_user_id FROM bilimtrack_link_request'));
+    }
+
     public function testLinkedTeacherCannotRenameThemselves(): void
     {
         $body = ['firstName' => 'Другой', 'lastName' => 'Человек', 'middleName' => 'X', 'workplaces' => [

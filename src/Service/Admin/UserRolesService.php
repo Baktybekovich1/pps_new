@@ -19,8 +19,10 @@ use App\Repository\OrganizationRepository;
 use App\Repository\TeacherRepository;
 use App\Tenant\OrganizationContext;
 use App\Tenant\OrganizationFilterConfigurator;
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\QueryBuilder;
+use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\HttpKernel\Exception\UnprocessableEntityHttpException;
 
@@ -102,9 +104,19 @@ class UserRolesService
 
     private function apply(int $teacherId, UserRolesDto $roles, Teacher $actor): void
     {
-        // Two saves of one person at once: the second one starts from what the
-        // first has left.
-        if (!$this->lock('SELECT id FROM teacher WHERE id = ? FOR UPDATE', $teacherId)) {
+        // Saves that touch the same people wait for each other and start from
+        // what the previous one has left. Locked in id order, so that two super
+        // admins editing one another do not deadlock.
+        $stored = $this->entityManager->getConnection()->fetchAllKeyValue(
+            'SELECT id, roles FROM teacher WHERE id IN (:ids) ORDER BY id FOR UPDATE',
+            ['ids' => [$teacherId, $actor->getId()]],
+            ['ids' => ArrayParameterType::INTEGER]
+        );
+        // The access check ran before the lock: the actor may have been demoted since.
+        if (!in_array(OrganizationContext::ROLE_CROSS_ORGANIZATION, json_decode($stored[$actor->getId()] ?? '[]', true), true)) {
+            throw new AccessDeniedHttpException('Доступно только суперадминистратору.');
+        }
+        if (!isset($stored[$teacherId])) {
             throw new NotFoundHttpException('Пользователь не найден.');
         }
         $teacher = $this->teacherRepository->find($teacherId);
@@ -189,7 +201,7 @@ class UserRolesService
     private function applyExpert(Teacher $teacher, ?array $wanted, array $workplaces): void
     {
         // The lock keeps new adjustments out until the end of the transaction.
-        $this->lock('SELECT id FROM expert WHERE teacher_id = ? FOR UPDATE', $teacher->getId());
+        $this->entityManager->getConnection()->executeQuery('SELECT id FROM expert WHERE teacher_id = ? FOR UPDATE', [$teacher->getId()]);
         $expert = $this->expertRepository->findOneBy(['teacher' => $teacher]);
 
         if (null !== $expert && null !== $wanted && $expert->getOrganization()?->getId() === $wanted['organizationId']) {
@@ -229,9 +241,41 @@ class UserRolesService
             ?? throw new UnprocessableEntityHttpException('Организация не найдена.');
     }
 
-    private function lock(string $sql, int $id): bool
+    /**
+     * What the accounts allow beyond being a teacher, in words for the user.
+     *
+     * @param int[] $teacherIds
+     *
+     * @return array<int, string[]> by teacher id, without those who have nothing
+     */
+    public function rights(array $teacherIds): array
     {
-        return false !== $this->entityManager->getConnection()->fetchOne($sql, [$id]);
+        return $this->isolation->withoutIsolation(function () use ($teacherIds) {
+            $rights = [];
+            $people = $this->teacherRepository->createQueryBuilder('teacher')
+                ->select('teacher.id', 'teacher.roles')
+                ->where('teacher.id IN (:ids)')
+                ->setParameter('ids', $teacherIds)
+                ->getQuery()
+                ->getArrayResult();
+            foreach ($people as $person) {
+                if (in_array(OrganizationContext::ROLE_CROSS_ORGANIZATION, $person['roles'], true)) {
+                    $rights[$person['id']][] = 'Суперадмин';
+                }
+            }
+            foreach ($this->rowsOf(OrganizationAdmin::class, $teacherIds, 'organization.name', 'JOIN row.organization organization', 'organization.id') as $row) {
+                $rights[$row['teacherId']][] = 'Админ: '.$row['name'];
+            }
+            foreach ($this->rowsOf(Director::class, $teacherIds, 'institute.name AS unit, organization.name', 'JOIN row.institute institute LEFT JOIN institute.organization organization', 'institute.id') as $row) {
+                $rights[$row['teacherId']][] = 'Директор: '.implode(', ', array_filter([$row['unit'], $row['name']]));
+            }
+            foreach ($this->rowsOf(Expert::class, $teacherIds, 'organization.name', 'LEFT JOIN row.organization organization', 'row.id') as $row) {
+                $rights[$row['teacherId']][] = null === $row['name'] ? 'Эксперт' : 'Эксперт: '.$row['name'];
+            }
+
+            // Nothing in the table forbids the same appointment twice.
+            return array_map(static fn (array $labels) => array_values(array_unique($labels)), $rights);
+        });
     }
 
     /**

@@ -2,6 +2,7 @@
 
 namespace App\Tests\Admin;
 
+use App\Dto\Admin\UserRolesDto;
 use App\Entity\Expert;
 use App\Entity\ExpertAdjustment;
 use App\Entity\Institute;
@@ -10,14 +11,17 @@ use App\Entity\OrganizationAdmin;
 use App\Entity\Teacher;
 use App\Entity\TeacherAnswer;
 use App\Repository\BilimtrackLinkRequestRepository;
+use App\Service\Admin\UserRolesService;
 use App\Service\Bilimtrack\BilimtrackProfile;
 use App\Tenant\OrganizationContext;
 use App\Tests\Bilimtrack\BilimtrackTestCase;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\ORM\Event\OnFlushEventArgs;
 use Doctrine\ORM\Events;
 use Lexik\Bundle\JWTAuthenticationBundle\Services\JWTTokenManagerInterface;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 /**
  * The super admin's page: who holds which role, and who from Bilimtrack is who.
@@ -115,6 +119,15 @@ class AdminUsersTest extends BilimtrackTestCase
         self::assertSame(['second_x@example.test'], $this->found(['search' => 'second_x']));
         self::assertSame([], $this->found(['search' => '%']));
         self::assertSame([], $this->found(['search' => '\\']));
+        self::assertSame(4, $this->users(['organizationId' => ''])['total']);
+    }
+
+    public function testInvalidOrganizationInTheFilterIsRefused(): void
+    {
+        foreach (['abc', '0', '-1', '1.5', '99999999999', ['1']] as $invalid) {
+            $this->request('GET', '/api/admin/users?'.http_build_query(['organizationId' => $invalid]));
+            $this->assertRefused(422);
+        }
     }
 
     public function testListIsPagedWithAFixedNumberOfQueries(): void
@@ -201,6 +214,59 @@ class AdminUsersTest extends BilimtrackTestCase
 
         $this->save($this->super, $this->roles(['isSuperAdmin' => true, 'adminOrganizationIds' => [$this->muit->getId()]]));
         self::assertSame(1, $this->rows('organization_admin'));
+    }
+
+    public function testSuperAdminDemotedMeanwhileCannotSaveRoles(): void
+    {
+        $person = $this->teacher('person@example.test', 'Асанов', 'Асан');
+        // Checked at the door as a super admin, demoted by another one since.
+        $this->db->executeStatement("UPDATE teacher SET roles = '[\"ROLE_TEACHER\"]' WHERE id = ?", [$this->super->getId()]);
+
+        try {
+            static::getContainer()->get(UserRolesService::class)->update(
+                $person->getId(),
+                UserRolesDto::fromJson((string) json_encode($this->roles(['isSuperAdmin' => true]))),
+                $this->super
+            );
+            self::fail('Saved by someone who is no longer a super admin.');
+        } catch (HttpExceptionInterface $e) {
+            self::assertSame(403, $e->getStatusCode());
+        }
+        self::assertSame(['ROLE_TEACHER'], $this->storedRoles($person));
+    }
+
+    public function testSavingWaitsForAChangeOfTheActorsOwnRoles(): void
+    {
+        $person = $this->teacher('person@example.test', 'Асанов', 'Асан');
+        $other = DriverManager::getConnection($this->db->getParams());
+        $other->beginTransaction();
+        $other->executeQuery('SELECT id FROM teacher WHERE id = ? FOR UPDATE', [$this->super->getId()]);
+        $this->db->executeStatement("SET lock_timeout = '200ms'");
+
+        try {
+            static::getContainer()->get(UserRolesService::class)->update(
+                $person->getId(),
+                UserRolesDto::fromJson((string) json_encode($this->roles())),
+                $this->super
+            );
+            self::fail('The row of the acting super admin was not locked.');
+        } catch (DriverException $e) {
+            self::assertSame('55P03', $e->getSQLState());
+        } finally {
+            $other->rollBack();
+            $other->close();
+        }
+    }
+
+    public function testOrganizationDeletedMeanwhileAsksToRetry(): void
+    {
+        $person = $this->teacher('person@example.test', 'Асанов', 'Асан');
+        $this->rival('DELETE FROM organization WHERE id = ?', [$this->unmapped->getId()]);
+
+        $this->refuse($person, $this->roles(['isSuperAdmin' => true, 'adminOrganizationIds' => [$this->unmapped->getId()]]), 409);
+
+        self::assertStringContainsString('Повторите попытку', $this->answer()['error']);
+        $this->assertNothingSaved($person);
     }
 
     public function testDirectorMustWorkInThatOrganization(): void
@@ -338,9 +404,51 @@ class AdminUsersTest extends BilimtrackTestCase
         self::assertSame('new@example.test', $request['email']);
         self::assertNotFalse(\DateTimeImmutable::createFromFormat(\DATE_ATOM, $request['createdAt']));
         self::assertSame([
-            ['teacherId' => $same->getId(), 'fullName' => 'Новиков Петр Прежнее', 'email' => 'old@example.test', 'answers' => 2],
-            ['teacherId' => $byEmail->getId(), 'fullName' => 'Иной Человек Прежнее', 'email' => 'NEW@example.test', 'answers' => 0],
+            ['teacherId' => $same->getId(), 'fullName' => 'Новиков Петр Прежнее', 'email' => 'old@example.test', 'answers' => 2, 'rights' => []],
+            ['teacherId' => $byEmail->getId(), 'fullName' => 'Иной Человек Прежнее', 'email' => 'NEW@example.test', 'answers' => 0, 'rights' => []],
         ], $request['candidates']);
+    }
+
+    public function testCandidatesShowTheRightsThatComeWithTheAccount(): void
+    {
+        $powerful = $this->teacher('a@example.test', 'Новиков', 'Петр');
+        $powerful->setRoles(['ROLE_TEACHER', self::SUPER]);
+        $this->em->persist(new OrganizationAdmin($powerful, $this->comtehno));
+        $this->em->persist(new OrganizationAdmin($powerful, $this->muit));
+        $this->em->flush();
+        $this->directorRow($powerful, $this->muitUnit);
+        $this->directorRow($powerful, $this->muitUnit);
+        $this->expert($powerful, $this->muit);
+        $this->expert($this->teacher('b@example.test', 'Новиков', 'Пётр'), null);
+        $this->linkRequest();
+
+        // The chosen organization hides nothing.
+        $this->request('GET', '/api/admin/link-requests', null, null, $this->comtehno);
+        $queries = $this->queries();
+        self::assertSame([
+            ['Суперадмин', 'Админ: Комтехно', 'Админ: МУИТ', 'Директор: Институт, МУИТ', 'Эксперт: МУИТ'],
+            ['Эксперт'],
+        ], array_column($this->answer()[0]['candidates'], 'rights'));
+
+        $this->db->executeStatement(
+            "INSERT INTO teacher (email, roles, last_name, first_name)
+             SELECT 'c' || n || '@example.test', '[\"ROLE_TEACHER\"]', 'Новиков', 'Пётр' FROM generate_series(1, 20) n"
+        );
+        $this->request('GET', '/api/admin/link-requests', null, null, $this->comtehno);
+        self::assertCount(22, $this->answer()[0]['candidates']);
+        self::assertSame($queries, $this->queries());
+    }
+
+    public function testRequestOfALinkedPersonIsNotListed(): void
+    {
+        $this->teacher('old@example.test', 'Новиков', 'Петр');
+        $this->teacher('mine@example.test', 'Новиков', 'Пётр', 100);
+        $this->linkRequest();
+        $this->pendingRequestOf(101);
+
+        $this->request('GET', '/api/admin/link-requests');
+
+        self::assertSame(['Другой Человек'], array_column($this->answer(), 'fullName'));
     }
 
     public function testResolveLinksExistingTeacher(): void
@@ -598,26 +706,37 @@ class AdminUsersTest extends BilimtrackTestCase
         return (int) $this->db->fetchOne('SELECT id FROM bilimtrack_link_request WHERE bilimtrack_user_id = 100');
     }
 
-    /**
-     * Another request creates an account after the checks and before the insert.
-     */
+    private function pendingRequestOf(int $bilimtrackId): void
+    {
+        static::getContainer()->get(BilimtrackLinkRequestRepository::class)
+            ->submit(new BilimtrackProfile($bilimtrackId, '', 'Другой', 'Человек', '', true, []));
+    }
+
     private function rivalInserts(string $email, ?int $bilimtrackId): void
     {
-        $rival = new class(DriverManager::getConnection($this->db->getParams()), $email, $bilimtrackId) {
+        $this->rival("INSERT INTO teacher (email, roles, bilimtrack_user_id) VALUES (?, '[\"ROLE_TEACHER\"]', ?)", [$email, $bilimtrackId]);
+    }
+
+    /**
+     * Another request changes the data after the checks and before the write.
+     *
+     * @param array<int, mixed> $parameters
+     */
+    private function rival(string $sql, array $parameters): void
+    {
+        $rival = new class(DriverManager::getConnection($this->db->getParams()), $sql, $parameters) {
+            /** @param array<int, mixed> $parameters */
             public function __construct(
                 private readonly Connection $db,
-                private readonly string     $email,
-                private readonly ?int       $bilimtrackId,
+                private readonly string     $sql,
+                private readonly array      $parameters,
             )
             {
             }
 
             public function onFlush(OnFlushEventArgs $args): void
             {
-                $this->db->executeStatement(
-                    "INSERT INTO teacher (email, roles, bilimtrack_user_id) VALUES (?, '[\"ROLE_TEACHER\"]', ?)",
-                    [$this->email, $this->bilimtrackId]
-                );
+                $this->db->executeStatement($this->sql, $this->parameters);
                 $this->db->close();
             }
         };

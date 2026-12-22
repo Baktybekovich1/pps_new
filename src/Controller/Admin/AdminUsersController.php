@@ -6,6 +6,8 @@ use App\Dto\Admin\UserRolesDto;
 use App\Entity\Teacher;
 use App\Service\Admin\UserRolesService;
 use App\Tenant\OrganizationContext;
+use Doctrine\DBAL\Exception\ForeignKeyConstraintViolationException;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
 use Symfony\Component\HttpFoundation\Request;
@@ -27,15 +29,22 @@ class AdminUsersController extends AbstractController
             return $this->json(['error' => 'Доступно только суперадминистратору.'], 403);
         }
 
+        $query = $request->query->all();
         $positive = static fn (string $name) => filter_var(
-            $request->query->get($name),
+            $query[$name] ?? null,
             \FILTER_VALIDATE_INT,
             ['options' => ['min_range' => 1, 'max_range' => 2147483647], 'flags' => \FILTER_NULL_ON_FAILURE]
         );
 
+        // Ignoring a broken filter would show everyone as if they matched.
+        $organizationId = $positive('organizationId');
+        if (null === $organizationId && '' !== ($query['organizationId'] ?? '')) {
+            return $this->json(['error' => 'Неверная организация.'], 422);
+        }
+
         return $this->json($this->userRolesService->list(
             (string) $request->query->get('search'),
-            $positive('organizationId'),
+            $organizationId,
             $positive('page') ?? 1,
         ));
     }
@@ -53,6 +62,9 @@ class AdminUsersController extends AbstractController
             return $this->json(['error' => $e->getMessage()], 422);
         } catch (HttpExceptionInterface $e) {
             return $this->json(['error' => $e->getMessage()], $e->getStatusCode());
+        } catch (UniqueConstraintViolationException|ForeignKeyConstraintViolationException) {
+            // Something named in the request was changed or deleted meanwhile.
+            return $this->json(['error' => 'Данные только что изменились. Повторите попытку.'], 409);
         }
     }
 }
