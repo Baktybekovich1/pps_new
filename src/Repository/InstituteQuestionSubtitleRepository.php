@@ -3,6 +3,7 @@
 namespace App\Repository;
 
 use App\Entity\InstituteQuestionSubtitle;
+use App\Tenant\OrganizationOwnedRepositoryTrait;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -16,6 +17,8 @@ use Doctrine\Persistence\ManagerRegistry;
  */
 class InstituteQuestionSubtitleRepository extends ServiceEntityRepository
 {
+    use OrganizationOwnedRepositoryTrait;
+
     public function __construct(ManagerRegistry $registry)
     {
         parent::__construct($registry, InstituteQuestionSubtitle::class);

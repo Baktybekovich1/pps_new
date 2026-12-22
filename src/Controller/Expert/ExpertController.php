@@ -31,7 +31,10 @@ class ExpertController extends AbstractController
         if (!$user instanceof Teacher) {
             return null;
         }
-        return $user->getExpert();
+
+        // Asked of the database rather than of the account: the filter then
+        // leaves out an expert of another organization than the chosen one.
+        return $this->expertRepository->findOneBy(['teacher' => $user]);
     }
 
     #[Route('/dashboard', name: 'api_expert_dashboard', methods: ['GET'])]

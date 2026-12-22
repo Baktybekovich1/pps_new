@@ -4,6 +4,7 @@ namespace App\Tests\Tenant;
 
 use App\Entity\Institute;
 use App\Entity\Organization;
+use App\Entity\OrganizationAdmin;
 use App\Entity\Position;
 use App\Entity\QuestionSubtitle;
 use App\Entity\QuestionTitle;
@@ -63,9 +64,10 @@ class PositionTest extends WebTestCase
         $this->workplace($this->both, $this->department, $this->collegeLecturer);
         $this->colleague = $this->teacher('colleague@example.test', 'Colleague', ['ROLE_TEACHER']);
         $this->workplace($this->colleague, $this->institute, $this->docent);
-        $this->admin = $this->teacher('admin@example.test', 'Admin', ['ROLE_TEACHER', 'ROLE_ADMIN']);
+        $this->admin = $this->teacher('admin@example.test', 'Admin', ['ROLE_TEACHER']);
+        $this->save(new OrganizationAdmin($this->admin, $this->university));
         $this->workplace($this->admin, $this->institute, $this->lecturer);
-        $this->superAdmin = $this->teacher('super@example.test', 'Super', ['ROLE_TEACHER', 'ROLE_ADMIN', OrganizationContext::ROLE_CROSS_ORGANIZATION]);
+        $this->superAdmin = $this->teacher('super@example.test', 'Super', ['ROLE_TEACHER', OrganizationContext::ROLE_CROSS_ORGANIZATION]);
 
         $this->year = (new Years())->setName('2026')->setIsCurrent(true)->setIsLocked(false);
         $this->year->setOrganization($this->university);

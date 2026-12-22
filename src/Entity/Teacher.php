@@ -42,6 +42,13 @@ class Teacher implements UserInterface
     #[Groups('teacher:read')]
     private ?string $middleName = null;
 
+    // The only thing that ties the account to a person in Bilimtrack.
+    #[ORM\Column(type: 'integer', unique: true, nullable: true)]
+    private ?int $bilimtrackUserId = null;
+
+    /** @var array<int, array{organizationId: int, academicUnitId: int|null}>|null as of the last login, in Bilimtrack ids */
+    #[ORM\Column(type: 'json', nullable: true)]
+    private ?array $bilimtrackWorkplaces = null;
 
     #[ORM\OneToMany(mappedBy: 'teacher', targetEntity: TeacherOrganization::class, cascade: ['persist', 'remove'], orphanRemoval: true)]
     #[Groups('teacher:read')]
@@ -119,7 +126,28 @@ class Teacher implements UserInterface
 
     public function setRoles(array $roles): static
     {
-        $this->roles = $roles;
+        // Admin rights are rows of OrganizationAdmin. Stored here, the role
+        // would open every organization.
+        $this->roles = array_values(array_diff($roles, ['ROLE_ADMIN']));
+
+        return $this;
+    }
+
+    public function addRole(string $role): static
+    {
+        if ('ROLE_ADMIN' === $role) {
+            throw new \InvalidArgumentException('ROLE_ADMIN is held per organization, see OrganizationAdmin.');
+        }
+
+        $this->roles = array_values(array_unique([...$this->roles, $role]));
+
+        return $this;
+    }
+
+    /** Someone left without any role is a plain teacher. */
+    public function removeRole(string $role): static
+    {
+        $this->roles = array_values(array_unique(array_diff($this->roles, [$role]))) ?: ['ROLE_TEACHER'];
 
         return $this;
     }
@@ -170,6 +198,34 @@ class Teacher implements UserInterface
     public function setMiddleName(?string $m): self
     {
         $this->middleName = $m;
+        return $this;
+    }
+
+    public function getBilimtrackUserId(): ?int
+    {
+        return $this->bilimtrackUserId;
+    }
+
+    public function setBilimtrackUserId(?int $bilimtrackUserId): self
+    {
+        $this->bilimtrackUserId = $bilimtrackUserId;
+        return $this;
+    }
+
+    /**
+     * @return array<int, array{organizationId: int, academicUnitId: int|null}>|null
+     */
+    public function getBilimtrackWorkplaces(): ?array
+    {
+        return $this->bilimtrackWorkplaces;
+    }
+
+    /**
+     * @param array<int, array{organizationId: int, academicUnitId: int|null}>|null $workplaces
+     */
+    public function setBilimtrackWorkplaces(?array $workplaces): self
+    {
+        $this->bilimtrackWorkplaces = $workplaces;
         return $this;
     }
 

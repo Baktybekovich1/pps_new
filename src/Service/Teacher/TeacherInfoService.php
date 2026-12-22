@@ -60,9 +60,12 @@ class TeacherInfoService
             $workplaces[] = [$workplace, $institute->isRegular, $position];
         }
 
-        $teacher->setFirstName($dto->firstName)
-            ->setLastName($dto->lastName)
-            ->setMiddleName($dto->middleName);
+        // The name of a linked account comes from Bilimtrack at every login.
+        if (null === $teacher->getBilimtrackUserId()) {
+            $teacher->setFirstName($dto->firstName)
+                ->setLastName($dto->lastName)
+                ->setMiddleName($dto->middleName);
+        }
         if (!$this->teacherRepository->save($teacher)) {
             return false;
         }

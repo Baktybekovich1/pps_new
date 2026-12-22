@@ -35,6 +35,9 @@ class Institute implements OrganizationOwnedInterface
     #[ORM\Column(type: 'integer', nullable: true)]
     private ?int $teacherTotal = null;
 
+    #[ORM\Column(unique: true, nullable: true)]
+    private ?int $bilimtrackUnitId = null;
+
     #[ORM\OneToMany(targetEntity: InstituteAnswer::class, mappedBy: 'institute', cascade: ['remove'], orphanRemoval: true)]
     private Collection $instituteAnswers;
 
@@ -106,6 +109,17 @@ class Institute implements OrganizationOwnedInterface
     public function setTeacherTotal(?int $v): self
     {
         $this->teacherTotal = $v;
+        return $this;
+    }
+
+    public function getBilimtrackUnitId(): ?int
+    {
+        return $this->bilimtrackUnitId;
+    }
+
+    public function setBilimtrackUnitId(?int $bilimtrackUnitId): self
+    {
+        $this->bilimtrackUnitId = $bilimtrackUnitId;
         return $this;
     }
 

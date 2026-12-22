@@ -1,3 +1,69 @@
+# Вход через Bilimtrack (`Version20261222000000`, `Version20261222010000`)
+
+## Переменные
+
+| Переменная | Значение |
+|---|---|
+| `BILIMTRACK_API_URL` | `https://api.bilimtrack.com/api/v1` (это же значение по умолчанию) |
+| `BILIMTRACK_SSO_SECRET` | то же, что `PPS_SSO_SECRET` в Bilimtrack; пусто — вход выключен (503) |
+
+На проде PHP получает их из **`docker/.env`** (`env_file` в
+`docker/docker-compose.prod.yml`), а не из `.env` в корне. Этот же файл читает
+`bin/deploy-prod.sh` как shell-скрипт, поэтому секрет берите без спецсимволов:
+`openssl rand -hex 32`.
+
+Переменные попадают в контейнер только при создании: `docker restart` их не
+обновит. После правки `docker/.env`, из корня репозитория:
+
+```bash
+. docker/.env
+(cd docker && docker compose -f docker-compose.prod.yml up -d --force-recreate --no-deps php)
+docker exec "$NGINX_CONTAINER_NAME" nginx -s reload   # иначе 502: у php новый адрес
+```
+
+## Порядок выкатки
+
+1. Код с пустым `BILIMTRACK_SSO_SECRET`: `./bin/deploy-prod.sh`. Он снимет дамп
+   и применит миграции. Предупреждение «Organization … was not found» значит,
+   что организацию надо связать файлом на шаге 2.
+2. Связи из проверенной таблицы, сначала пробно:
+
+   ```bash
+   . docker/.env
+   docker cp links.json "$PHP_CONTAINER_NAME":/tmp/links.json
+   docker exec "$PHP_CONTAINER_NAME" php bin/console app:bilimtrack:link /tmp/links.json --dry-run
+   docker exec "$PHP_CONTAINER_NAME" php bin/console app:bilimtrack:link /tmp/links.json
+   ```
+
+3. Секрет в `docker/.env` и пересоздание контейнера (см. выше).
+
+Связи обязательно до секрета: иначе вошедший раньше получит новый пустой
+аккаунт. Если так вышло, повторите шаг 2 с `--replace-empty`: связь перейдёт с
+пустого аккаунта на прежний. Человеку нужно выйти из рейтинга и войти снова.
+
+## Откат
+
+- **Только вход:** очистите `BILIMTRACK_SSO_SECRET` и пересоздайте контейнер.
+- **Код:** сначала, пока на сервере ещё новый код, откатите права админов:
+
+  ```bash
+  docker exec "$PHP_CONTAINER_NAME" php bin/console doctrine:migrations:execute --down 'DoctrineMigrations\Version20261222010000' --no-interaction
+  ```
+
+  Сразу после этого верните старый код: новый без этой таблицы не работает.
+- **`Version20261222000000` не откатывайте никогда:** она сотрёт все связи.
+  Старому коду её колонки не мешают.
+
+## В Bilimtrack объединили два аккаунта
+
+Если у преподавателя сменился номер пользователя Bilimtrack, сделайте файл
+только с ним, `{"teachers": {"<новый id>": <id в рейтинге>}}`, и загрузите его,
+как на шаге 2, с `--relink` (сначала вместе с `--dry-run`). Если он уже успел
+войти с новым номером и получил пустой аккаунт, добавьте `--replace-empty`.
+Номер у аккаунта с наградами или ролями команда не заберёт.
+
+---
+
 # Должности по организациям (`Version20261202000000`)
 
 - **Бэкенд и фронтенд выкатываются вместе.** `/api/positions` заменён на

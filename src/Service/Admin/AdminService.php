@@ -6,6 +6,7 @@ use App\Entity\Director;
 use App\Repository\DirectorRepository;
 use App\Repository\InstituteRepository;
 use App\Repository\TeacherRepository;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 readonly class AdminService
 {
@@ -35,14 +36,11 @@ readonly class AdminService
 
     public function removeDirector($directorId): bool
     {
-        $director = $this->directorRepository->find($directorId);
-        // getId() does not load the proxy; find() is filtered by organization.
-        if (null === $director?->getInstitute() || null === $this->instituteRepository->find($director->getInstitute()->getId())) {
-            return false;
-        }
+        $director = $this->directorRepository->findOneInOrganization((int) $directorId)
+            ?? throw new NotFoundHttpException('Директор не найден.');
         $teacher = $director->getTeacher();
         if ($this->directorRepository->directorCount($teacher->getId()) <= 1) {
-            $teacher->setRoles(["ROLE_TEACHER"]);
+            $teacher->removeRole('ROLE_DIRECTOR');
         }
         $this->teacherRepository->save($teacher);
         return $this->directorRepository->remove($director);

@@ -47,7 +47,7 @@ class Director
     public function setTeacher(?Teacher $teacher): static
     {
         $this->teacher = $teacher;
-        $teacher->setRoles(['ROLE_DIRECTOR']);
+        $teacher?->addRole('ROLE_DIRECTOR');
 
         return $this;
     }

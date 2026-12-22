@@ -7,6 +7,7 @@ use App\Entity\Teacher;
 use App\Repository\ExpertRepository;
 use App\Repository\TeacherRepository;
 use App\Repository\ExpertAdjustmentRepository;
+use App\Tenant\OrganizationContext;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -20,7 +21,8 @@ class AdminExpertController extends AbstractController
         private readonly EntityManagerInterface $entityManager,
         private readonly ExpertRepository $expertRepository,
         private readonly TeacherRepository $teacherRepository,
-        private readonly ExpertAdjustmentRepository $adjustmentRepository
+        private readonly ExpertAdjustmentRepository $adjustmentRepository,
+        private readonly OrganizationContext $organizationContext,
     ) {
     }
 
@@ -61,7 +63,7 @@ class AdminExpertController extends AbstractController
             return $this->json(['error' => 'Teacher ID and Job Title are required'], 400);
         }
 
-        $teacher = $this->teacherRepository->find($teacherId);
+        $teacher = $this->teacherRepository->findOneWorkingFor((int) $teacherId, $this->organizationContext->get());
         if (!$teacher) {
             return $this->json(['error' => 'Teacher not found'], 404);
         }
@@ -75,12 +77,7 @@ class AdminExpertController extends AbstractController
         $expert->setTeacher($teacher);
         $expert->setJobTitle($jobTitle);
 
-        // Add ROLE_EXPERT to teacher
-        $roles = $teacher->getRoles();
-        if (!in_array('ROLE_EXPERT', $roles)) {
-            $roles[] = 'ROLE_EXPERT';
-            $teacher->setRoles($roles);
-        }
+        $teacher->addRole('ROLE_EXPERT');
 
         $this->entityManager->persist($expert);
         $this->entityManager->flush();
@@ -124,12 +121,7 @@ class AdminExpertController extends AbstractController
             return $this->json(['error' => 'Expert not found'], 404);
         }
 
-        $teacher = $expert->getTeacher();
-        if ($teacher) {
-            $roles = $teacher->getRoles();
-            $roles = array_diff($roles, ['ROLE_EXPERT']);
-            $teacher->setRoles(array_values($roles));
-        }
+        $expert->getTeacher()?->removeRole('ROLE_EXPERT');
 
         $this->entityManager->remove($expert);
         $this->entityManager->flush();
