@@ -211,6 +211,33 @@ class BilimtrackLoginTest extends BilimtrackTestCase
         $this->assertRefused(409, 'link_review');
     }
 
+    public function testMisspelledAccountGoesToReviewInsteadOfAnEmptyOne(): void
+    {
+        $this->teacher('old@example.test', 'Issamatova', 'Gulzina');
+
+        $this->login(['lastName' => 'Исаматова', 'firstName' => 'Гульзинат']);
+
+        $this->assertRefused(409, 'link_review');
+        self::assertSame(1, $this->rows('teacher'));
+    }
+
+    public function testTooLongNamesAndEmailDoNotBreakTheLogin(): void
+    {
+        $long = ['email' => str_repeat('a', 300).'@example.test', 'lastName' => str_repeat('Ж', 300), 'middleName' => str_repeat('о', 300)];
+
+        $this->login($long);
+
+        self::assertResponseStatusCodeSame(200);
+        self::assertSame(
+            ['bilimtrack-100@users.invalid', 255, 255],
+            $this->db->fetchNumeric('SELECT email, length(last_name), length(middle_name) FROM teacher')
+        );
+
+        $this->teacher('old@example.test', 'Калматова', 'Айгерим');
+        $this->login(['userId' => 101, 'lastName' => 'Калматова'] + $long);
+        $this->assertRefused(409, 'link_review');
+    }
+
     public function testSimilarNameOfALinkedTeacherDoesNotBlock(): void
     {
         $this->teacher('old@example.test', 'Новиков', 'Пётр', 7);

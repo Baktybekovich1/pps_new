@@ -4,8 +4,6 @@ namespace App\Tenant;
 
 use App\Entity\Organization;
 use App\Entity\Teacher;
-use App\Repository\DirectorRepository;
-use App\Repository\OrganizationAdminRepository;
 use App\Repository\OrganizationRepository;
 use App\Repository\TeacherOrganizationRepository;
 use Symfony\Bundle\SecurityBundle\Security;
@@ -31,10 +29,8 @@ class OrganizationContext
     public function __construct(
         private readonly Security                      $security,
         private readonly RequestStack                  $requestStack,
-        private readonly DirectorRepository            $directorRepository,
         private readonly TeacherOrganizationRepository $teacherOrganizationRepository,
         private readonly OrganizationRepository        $organizationRepository,
-        private readonly OrganizationAdminRepository   $organizationAdminRepository,
     )
     {
     }
@@ -110,33 +106,13 @@ class OrganizationContext
             return [];
         }
 
-        if ($this->isCrossOrganization()) {
-            $all = [];
-            foreach ($this->organizationRepository->findAll() as $organization) {
-                $all[$organization->getId()] = $organization;
-            }
-
-            return $all;
-        }
+        $found = $this->isCrossOrganization()
+            ? $this->organizationRepository->findAll()
+            : $this->organizationRepository->findActedForBy($user);
 
         $organizations = [];
-        foreach ($this->teacherOrganizationRepository->findBy(['teacher' => $user]) as $membership) {
-            $organizations[$membership->getOrganization()->getId()] = $membership->getOrganization();
-        }
-
-        foreach ($this->organizationAdminRepository->findBy(['teacher' => $user]) as $admin) {
-            $organizations[$admin->getOrganization()->getId()] = $admin->getOrganization();
-        }
-
-        $director = $this->directorRepository->findOneBy(['teacher' => $user]);
-        $directorOrganization = $director?->getInstitute()?->getOrganization();
-        if (null !== $directorOrganization) {
-            $organizations[$directorOrganization->getId()] = $directorOrganization;
-        }
-
-        $expertOrganization = $user->getExpert()?->getOrganization();
-        if (null !== $expertOrganization) {
-            $organizations[$expertOrganization->getId()] = $expertOrganization;
+        foreach ($found as $organization) {
+            $organizations[$organization->getId()] = $organization;
         }
 
         return $organizations;

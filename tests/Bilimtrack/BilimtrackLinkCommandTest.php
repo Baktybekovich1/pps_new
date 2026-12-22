@@ -2,6 +2,7 @@
 
 namespace App\Tests\Bilimtrack;
 
+use App\Entity\Institute;
 use App\Entity\Teacher;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Console\Tester\CommandTester;
@@ -101,6 +102,106 @@ class BilimtrackLinkCommandTest extends BilimtrackTestCase
             self::assertSame(1, $this->link($links)->getStatusCode(), $case);
             self::assertSame($before, $this->state(), $case);
         }
+    }
+
+    public function testLinkMovesFromAnEmptyAccountOnlyWhenAsked(): void
+    {
+        $empty = $this->teacher('empty@example.test', 'Первый', 'Иван', 501);
+        $empty->setBilimtrackWorkplaces([['organizationId' => 19, 'academicUnitId' => 82]]);
+        $this->workplace($empty, $this->em->find(Institute::class, $this->muitUnit->getId()));
+        $this->em->clear();
+        $before = $this->state();
+        $links = ['teachers' => ['501' => $this->first->getId(), '502' => $this->second->getId()]];
+        $move = sprintf('501: account %d → account %d', $empty->getId(), $this->first->getId());
+
+        self::assertSame(1, $this->link($links)->getStatusCode());
+        self::assertSame($before, $this->state());
+
+        $this->em->clear();
+        $dryRun = $this->link($links, ['--replace-empty' => true, '--dry-run' => true]);
+        $dryRun->assertCommandIsSuccessful();
+        self::assertStringContainsString($move, $dryRun->getDisplay());
+        self::assertSame($before, $this->state());
+
+        $this->em->clear();
+        $tester = $this->link($links, ['--replace-empty' => true]);
+        $tester->assertCommandIsSuccessful();
+        self::assertStringContainsString($move, $tester->getDisplay());
+        self::assertStringContainsString('teachers: 1 new, 0 already linked, 1 moved', $tester->getDisplay());
+        self::assertSame(501, $this->column($this->first, 'bilimtrack_user_id'));
+        self::assertSame(502, $this->column($this->second, 'bilimtrack_user_id'));
+        self::assertNull($this->column($empty, 'bilimtrack_user_id'));
+        self::assertNull($this->column($empty, 'bilimtrack_workplaces'));
+        self::assertSame(1, $this->rows('teacher_organization'));
+
+        $this->em->clear();
+        $this->link($links, ['--replace-empty' => true])->assertCommandIsSuccessful();
+    }
+
+    /**
+     * @dataProvider belongings
+     */
+    public function testLinkNeverMovesFromAnAccountInUse(string $sql): void
+    {
+        $holder = $this->teacher('holder@example.test', 'Первый', 'Иван', 501);
+        $this->db->executeStatement("INSERT INTO years (name, is_current, is_locked, organization_id) VALUES ('2026', true, false, 2)");
+        $this->db->executeStatement(str_replace(':holder', (string) $holder->getId(), $sql));
+        $this->em->clear();
+        $before = $this->state();
+
+        $tester = $this->link(
+            ['teachers' => ['502' => $this->second->getId(), '501' => $this->first->getId()]],
+            ['--replace-empty' => true]
+        );
+
+        self::assertSame(1, $tester->getStatusCode());
+        self::assertStringContainsString(sprintf('account %d', $holder->getId()), $tester->getDisplay());
+        self::assertStringContainsString('501', $tester->getDisplay());
+        self::assertSame($before, $this->state());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function belongings(): iterable
+    {
+        yield 'an answer' => ['INSERT INTO teacher_answer (teacher_id, active) VALUES (:holder, false)'];
+        yield 'results' => ['INSERT INTO results_of_year (teacher_id, year_id) VALUES (:holder, 1)'];
+        yield 'a director' => ['INSERT INTO director (teacher_id, institute_id) VALUES (:holder, 1)'];
+        yield 'an expert' => ["INSERT INTO expert (teacher_id, job_title) VALUES (:holder, 'x')"];
+        yield 'an adjustment' => ["WITH e AS (INSERT INTO expert (job_title) VALUES ('x') RETURNING id)
+            INSERT INTO expert_adjustment (expert_id, target_teacher_id, points, reason, is_active, created_at)
+            SELECT id, :holder, 1, 'x', true, now() FROM e"];
+        yield 'an admin' => ['INSERT INTO organization_admin (teacher_id, organization_id) VALUES (:holder, 1)'];
+        yield 'a super admin' => ["UPDATE teacher SET roles = '[\"ROLE_TEACHER\",\"ROLE_SUPER_ADMIN\"]' WHERE id = :holder"];
+    }
+
+    public function testReplaceEmptyDoesNotRelinkTheChosenAccount(): void
+    {
+        $this->teacher('empty@example.test', 'Первый', 'Иван', 501);
+        $this->db->executeStatement('UPDATE teacher SET bilimtrack_user_id = 600 WHERE id = ?', [$this->first->getId()]);
+        $this->em->clear();
+        $before = $this->state();
+
+        self::assertSame(1, $this->link(['teachers' => ['501' => $this->first->getId()]], ['--replace-empty' => true])->getStatusCode());
+        self::assertSame($before, $this->state());
+    }
+
+    public function testEveryBilimtrackOrganizationHasToBeLinked(): void
+    {
+        // 18 and 19 are linked in setUp, 20 is not.
+        $before = $this->state();
+        $tester = $this->link(['organizations' => ['18' => $this->comtehno->getId()], 'teachers' => ['501' => $this->first->getId()]]);
+        self::assertSame(1, $tester->getStatusCode());
+        self::assertStringContainsString('organization 20 (КИТЭ) is not linked', $tester->getDisplay());
+        self::assertSame($before, $this->state());
+
+        $this->em->clear();
+        $missing = $this->link(['organizations' => ['20' => 9999]]);
+        self::assertStringContainsString('there is no such record', $missing->getDisplay());
+
+        $this->em->clear();
+        $this->link(['organizations' => [], 'teachers' => ['501' => $this->first->getId()]])->assertCommandIsSuccessful();
     }
 
     public function testLinkCommandRefusesAnUnreadableFile(): void

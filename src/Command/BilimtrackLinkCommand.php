@@ -6,6 +6,8 @@ use App\Entity\Institute;
 use App\Entity\Organization;
 use App\Entity\Teacher;
 use App\Repository\BilimtrackLinkRequestRepository;
+use App\Repository\TeacherRepository;
+use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -20,7 +22,9 @@ use Symfony\Component\Console\Style\SymfonyStyle;
  * {"organizations": {"18": 1}, "institutes": {"82": 5}, "teachers": {"501": 7}}.
  *
  * Nothing is written unless every line is valid. An existing link is never
- * changed to another one, so the same file may be loaded again.
+ * changed to another one, so the same file may be loaded again. The exception
+ * is --replace-empty: someone who signed in before the file was loaded got a
+ * new empty account, and their link moves from it to the account in the file.
  */
 #[AsCommand(
     name: 'app:bilimtrack:link',
@@ -35,9 +39,13 @@ class BilimtrackLinkCommand extends Command
         'teachers' => [Teacher::class, 'bilimtrackUserId'],
     ];
 
+    /** The organizations people come from, by Bilimtrack id. */
+    private const ORGANIZATIONS = [18 => 'Комтехно', 19 => 'МУИТ', 20 => 'КИТЭ'];
+
     public function __construct(
         private readonly EntityManagerInterface          $entityManager,
         private readonly BilimtrackLinkRequestRepository $linkRequestRepository,
+        private readonly TeacherRepository               $teacherRepository,
     )
     {
         parent::__construct();
@@ -47,7 +55,8 @@ class BilimtrackLinkCommand extends Command
     {
         $this
             ->addArgument('file', InputArgument::REQUIRED, 'JSON file with the links')
-            ->addOption('dry-run', null, InputOption::VALUE_NONE, 'Check the file and print the counts, change nothing');
+            ->addOption('dry-run', null, InputOption::VALUE_NONE, 'Check the file and print the counts, change nothing')
+            ->addOption('replace-empty', null, InputOption::VALUE_NONE, 'Take a teacher\'s link away from an account that was never used');
     }
 
     protected function execute(InputInterface $input, OutputInterface $output): int
@@ -65,6 +74,7 @@ class BilimtrackLinkCommand extends Command
         $errors = [];
         $counts = [];
         $changes = [];
+        $holders = [];
         foreach (array_diff(array_keys($links), array_keys(self::SECTIONS)) as $unknown) {
             $errors[] = sprintf('Unknown section "%s".', $unknown);
         }
@@ -74,10 +84,16 @@ class BilimtrackLinkCommand extends Command
                 $errors[] = sprintf('%s: expected an object.', $section);
                 continue;
             }
-            [$new, $sectionErrors] = $this->check($section, $class, $field, $entries);
+            $replaceEmpty = 'teachers' === $section && $input->getOption('replace-empty');
+            [$new, $moved, $sectionErrors] = $this->check($section, $class, $field, $entries, $replaceEmpty);
             $changes[$section] = $new;
-            $counts[] = sprintf('%s: %d new, %d already linked', $section, count($new), count($entries) - count($new));
+            $holders += $moved;
+            $counts[] = sprintf('%s: %d new, %d already linked', $section, count($new) - count($moved), count($entries) - count($new))
+                .([] === $moved ? '' : sprintf(', %d moved', count($moved)));
             array_push($errors, ...$sectionErrors);
+        }
+        if ([] === $errors && [] !== ($links['organizations'] ?? [])) {
+            $errors = $this->missingOrganizations($changes['organizations']);
         }
 
         if ([] !== $errors) {
@@ -88,13 +104,29 @@ class BilimtrackLinkCommand extends Command
         }
 
         $io->listing($counts);
+        foreach ($holders as $bilimtrackId => $holder) {
+            $io->text(sprintf('%d: account %d → account %d', $bilimtrackId, $holder->getId(), $changes['teachers'][$bilimtrackId]->getId()));
+        }
         if ($input->getOption('dry-run')) {
             $io->note('Dry run, nothing was changed.');
 
             return Command::SUCCESS;
         }
 
-        $this->entityManager->wrapInTransaction(function () use ($changes, $links) {
+        $this->entityManager->wrapInTransaction(function () use ($changes, $holders, $links) {
+            foreach ($holders as $holder) {
+                // The person may be using the account right now. The lock keeps
+                // new rows from referring to it until the link has moved.
+                $this->entityManager->lock($holder, LockMode::PESSIMISTIC_WRITE);
+                $this->entityManager->refresh($holder);
+                if ($this->teacherRepository->isInUse($holder)) {
+                    throw new \RuntimeException(sprintf('Account %d has just been used. Nothing was changed.', $holder->getId()));
+                }
+                $holder->setBilimtrackUserId(null)->setBilimtrackWorkplaces(null);
+            }
+            // The id has to be free before another account takes it.
+            $this->entityManager->flush();
+
             foreach ($changes as $section => $new) {
                 [$class, $field] = self::SECTIONS[$section];
                 foreach ($new as $bilimtrackId => $entity) {
@@ -112,13 +144,15 @@ class BilimtrackLinkCommand extends Command
      * @param class-string $class
      * @param array<mixed> $entries
      *
-     * @return array{array<int, object>, string[]} entities to link by Bilimtrack id, and what is wrong
+     * @return array{array<int, object>, array<int, Teacher>, string[]} entities to link by Bilimtrack id,
+     *                                                                  empty accounts that give theirs up, and what is wrong
      */
-    private function check(string $section, string $class, string $field, array $entries): array
+    private function check(string $section, string $class, string $field, array $entries, bool $replaceEmpty): array
     {
         $repository = $this->entityManager->getRepository($class);
         $metadata = $this->entityManager->getClassMetadata($class);
         $new = [];
+        $moved = [];
         $errors = [];
         $seen = [];
 
@@ -136,7 +170,7 @@ class BilimtrackLinkCommand extends Command
 
             $entity = $repository->find($id);
             if (null === $entity) {
-                $errors[] = $line.': not found.';
+                $errors[] = $line.': there is no such record in this application.';
                 continue;
             }
             $current = $metadata->getFieldValue($entity, $field);
@@ -147,13 +181,43 @@ class BilimtrackLinkCommand extends Command
                 $errors[] = sprintf('%s: already linked to %d.', $line, $current);
                 continue;
             }
-            if (null !== $repository->findOneBy([$field => $bilimtrackId])) {
+            $holder = $repository->findOneBy([$field => $bilimtrackId]);
+            if ($holder instanceof Teacher) {
+                if ($this->teacherRepository->isInUse($holder)) {
+                    $errors[] = sprintf('%s: already linked to account %d, which is in use.', $line, $holder->getId());
+                    continue;
+                }
+                if (!$replaceEmpty) {
+                    $errors[] = sprintf('%s: already linked to account %d, which is empty (see --replace-empty).', $line, $holder->getId());
+                    continue;
+                }
+                $moved[$bilimtrackId] = $holder;
+            } elseif (null !== $holder) {
                 $errors[] = $line.': this Bilimtrack id is already linked to another record.';
                 continue;
             }
             $new[$bilimtrackId] = $entity;
         }
 
-        return [$new, $errors];
+        return [$new, $moved, $errors];
+    }
+
+    /**
+     * Without its organization a teacher's workplaces would silently vanish.
+     *
+     * @param array<int, object> $new
+     *
+     * @return string[]
+     */
+    private function missingOrganizations(array $new): array
+    {
+        $errors = [];
+        foreach (array_diff_key(self::ORGANIZATIONS, $new) as $bilimtrackId => $name) {
+            if (null === $this->entityManager->getRepository(Organization::class)->findOneBy(['bilimtrackId' => $bilimtrackId])) {
+                $errors[] = sprintf('Bilimtrack organization %d (%s) is not linked to any organization here, add it to the file.', $bilimtrackId, $name);
+            }
+        }
+
+        return $errors;
     }
 }

@@ -166,6 +166,8 @@ class RolesTest extends WebTestCase
     {
         $person = $this->teacher('both@example.test', ['ROLE_TEACHER', 'ROLE_DIRECTOR', 'ROLE_EXPERT'], [$this->instituteA, $this->instituteB]);
         $this->makeAdmin($person, $this->orgA);
+        $this->director($person, $this->instituteA);
+        $this->em->getConnection()->insert('expert', ['teacher_id' => $person->getId(), 'organization_id' => $this->orgA->getId(), 'job_title' => 'x']);
 
         $inA = $this->roleOf($person, $this->orgA);
         self::assertSame('admin', $inA['role']);
@@ -173,8 +175,8 @@ class RolesTest extends WebTestCase
 
         foreach ([$this->orgB, null] as $actingFor) {
             $elsewhere = $this->roleOf($person, $actingFor);
-            self::assertSame('director', $elsewhere['role']);
-            self::assertSame(['director', 'expert', 'teacher'], $elsewhere['roles']);
+            self::assertSame('teacher', $elsewhere['role']);
+            self::assertSame(['teacher'], $elsewhere['roles']);
         }
     }
 

@@ -7,6 +7,10 @@ namespace App\Service\Bilimtrack;
  */
 final readonly class BilimtrackProfile
 {
+    // What the teacher table holds.
+    private const MAX_EMAIL = 180;
+    private const MAX_NAME = 255;
+
     /**
      * @param array<int, array{organizationId: int, academicUnitId: int|null}> $workplaces
      */
@@ -36,6 +40,12 @@ final readonly class BilimtrackProfile
             throw new \InvalidArgumentException('Not a Bilimtrack profile.');
         }
 
+        // Half an address is somebody else's, so a long one counts as none.
+        $email = self::text($data['email'] ?? null);
+        if (mb_strlen($email) > self::MAX_EMAIL) {
+            $email = '';
+        }
+
         $known = [];
         foreach ($workplaces as $workplace) {
             $organizationId = $workplace['organizationId'] ?? null;
@@ -48,10 +58,10 @@ final readonly class BilimtrackProfile
 
         return new self(
             $userId,
-            self::text($data['email'] ?? null),
-            self::text($data['lastName'] ?? null),
-            self::text($data['firstName'] ?? null),
-            self::text($data['middleName'] ?? null),
+            $email,
+            mb_substr(self::text($data['lastName'] ?? null), 0, self::MAX_NAME),
+            mb_substr(self::text($data['firstName'] ?? null), 0, self::MAX_NAME),
+            mb_substr(self::text($data['middleName'] ?? null), 0, self::MAX_NAME),
             $isTeacher,
             $known,
         );

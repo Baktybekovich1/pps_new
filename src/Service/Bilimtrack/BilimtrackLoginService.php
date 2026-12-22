@@ -145,7 +145,6 @@ class BilimtrackLoginService
     public function similarAccounts(BilimtrackProfile $p, array $accounts): array
     {
         $email = mb_strtolower($p->email);
-        $name = NameKey::of($p->lastName, $p->firstName);
 
         $similar = [];
         foreach ($accounts as $account) {
@@ -153,7 +152,7 @@ class BilimtrackLoginService
             $first = $account['firstName'] ?? '';
             if (
                 ('' !== $email && mb_strtolower(trim($account['email'])) === $email)
-                || ('' !== $name && in_array($name, [NameKey::of($last, $first), NameKey::of($first, $last)], true))
+                || NameKey::similar($p->lastName, $p->firstName, $last, $first)
             ) {
                 $similar[] = $account;
             }
