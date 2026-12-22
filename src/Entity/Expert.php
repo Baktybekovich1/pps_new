@@ -2,7 +2,6 @@
 
 namespace App\Entity;
 
-use ApiPlatform\Metadata\ApiResource;
 use App\Repository\ExpertRepository;
 use Doctrine\Common\Collections\ArrayCollection;
 use Doctrine\Common\Collections\Collection;
@@ -11,7 +10,6 @@ use App\Tenant\OrganizationOwnedInterface;
 use App\Tenant\OrganizationOwnedTrait;
 
 #[ORM\Entity(repositoryClass: ExpertRepository::class)]
-#[ApiResource]
 class Expert implements OrganizationOwnedInterface
 {
     use OrganizationOwnedTrait;
