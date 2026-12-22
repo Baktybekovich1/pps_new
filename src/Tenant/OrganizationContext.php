@@ -5,6 +5,7 @@ namespace App\Tenant;
 use App\Entity\Organization;
 use App\Entity\Teacher;
 use App\Repository\DirectorRepository;
+use App\Repository\OrganizationAdminRepository;
 use App\Repository\OrganizationRepository;
 use App\Repository\TeacherOrganizationRepository;
 use Symfony\Bundle\SecurityBundle\Security;
@@ -33,6 +34,7 @@ class OrganizationContext
         private readonly DirectorRepository            $directorRepository,
         private readonly TeacherOrganizationRepository $teacherOrganizationRepository,
         private readonly OrganizationRepository        $organizationRepository,
+        private readonly OrganizationAdminRepository   $organizationAdminRepository,
     )
     {
     }
@@ -120,6 +122,10 @@ class OrganizationContext
         $organizations = [];
         foreach ($this->teacherOrganizationRepository->findBy(['teacher' => $user]) as $membership) {
             $organizations[$membership->getOrganization()->getId()] = $membership->getOrganization();
+        }
+
+        foreach ($this->organizationAdminRepository->findBy(['teacher' => $user]) as $admin) {
+            $organizations[$admin->getOrganization()->getId()] = $admin->getOrganization();
         }
 
         $director = $this->directorRepository->findOneBy(['teacher' => $user]);

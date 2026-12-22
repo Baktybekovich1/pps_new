@@ -124,6 +124,27 @@ class Teacher implements UserInterface
         return $this;
     }
 
+    public function addRole(string $role): static
+    {
+        // Admin rights are rows of OrganizationAdmin. Stored here, the role
+        // would open every organization.
+        if ('ROLE_ADMIN' === $role) {
+            throw new \InvalidArgumentException('ROLE_ADMIN is held per organization, see OrganizationAdmin.');
+        }
+
+        $this->roles = array_values(array_unique([...$this->roles, $role]));
+
+        return $this;
+    }
+
+    /** Someone left without any role is a plain teacher. */
+    public function removeRole(string $role): static
+    {
+        $this->roles = array_values(array_unique(array_diff($this->roles, [$role]))) ?: ['ROLE_TEACHER'];
+
+        return $this;
+    }
+
     public function eraseCredentials(): void
     {
     }

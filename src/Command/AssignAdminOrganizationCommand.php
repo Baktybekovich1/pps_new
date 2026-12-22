@@ -2,6 +2,8 @@
 
 namespace App\Command;
 
+use App\Entity\OrganizationAdmin;
+use App\Repository\OrganizationAdminRepository;
 use App\Repository\OrganizationRepository;
 use App\Repository\TeacherOrganizationRepository;
 use App\Repository\TeacherRepository;
@@ -25,6 +27,7 @@ class AssignAdminOrganizationCommand extends Command
         private readonly TeacherRepository             $teacherRepository,
         private readonly OrganizationRepository        $organizationRepository,
         private readonly TeacherOrganizationRepository $teacherOrganizationRepository,
+        private readonly OrganizationAdminRepository   $organizationAdminRepository,
         private readonly EntityManagerInterface        $entityManager,
     )
     {
@@ -35,7 +38,7 @@ class AssignAdminOrganizationCommand extends Command
     {
         $this
             ->addArgument('email', InputArgument::REQUIRED, 'Email of the teacher account')
-            ->addArgument('organization', InputArgument::OPTIONAL, 'Organization id to bind the account to')
+            ->addArgument('organization', InputArgument::OPTIONAL, 'Organization id to administer')
             ->addOption('super', null, InputOption::VALUE_NONE, 'Grant cross-organization access instead');
     }
 
@@ -52,7 +55,7 @@ class AssignAdminOrganizationCommand extends Command
         }
 
         if ($input->getOption('super')) {
-            $teacher->setRoles($this->withRole($teacher->getRoles(), OrganizationContext::ROLE_CROSS_ORGANIZATION));
+            $teacher->addRole(OrganizationContext::ROLE_CROSS_ORGANIZATION);
             $this->entityManager->flush();
 
             $io->success(sprintf('"%s" now administers every organization.', $email));
@@ -74,9 +77,6 @@ class AssignAdminOrganizationCommand extends Command
             return Command::FAILURE;
         }
 
-        // The organization is not stored on the account: it already lives in
-        // teacher_organization, which OrganizationContext reads. Recording it
-        // twice would let the two answers drift apart.
         $memberships = $this->teacherOrganizationRepository->findBy(['teacher' => $teacher]);
         $organizations = array_map(
             static fn ($membership) => $membership->getOrganization()->getId(),
@@ -93,28 +93,13 @@ class AssignAdminOrganizationCommand extends Command
             return Command::FAILURE;
         }
 
-        $roles = array_values(array_diff($teacher->getRoles(), [OrganizationContext::ROLE_CROSS_ORGANIZATION]));
-        $teacher->setRoles($this->withRole($roles, 'ROLE_ADMIN'));
-        $this->entityManager->flush();
-
-        if (count(array_unique($organizations)) > 1) {
-            $io->warning('This teacher belongs to several organizations, so their admin context stays ambiguous until that is resolved.');
+        if (!$this->organizationAdminRepository->isAdmin($teacher, $organization)) {
+            $this->entityManager->persist(new OrganizationAdmin($teacher, $organization));
+            $this->entityManager->flush();
         }
 
-        $io->success(sprintf('"%s" now administers "%s" only.', $email, $organization->getName()));
+        $io->success(sprintf('"%s" now administers "%s".', $email, $organization->getName()));
 
         return Command::SUCCESS;
-    }
-
-    /**
-     * @param string[] $roles
-     *
-     * @return string[]
-     */
-    private function withRole(array $roles, string $role): array
-    {
-        $roles[] = $role;
-
-        return array_values(array_unique($roles));
     }
 }

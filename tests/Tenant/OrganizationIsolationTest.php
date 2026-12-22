@@ -4,6 +4,7 @@ namespace App\Tests\Tenant;
 
 use App\Entity\Institute;
 use App\Entity\Organization;
+use App\Entity\OrganizationAdmin;
 use App\Entity\QuestionSubtitle;
 use App\Entity\QuestionTitle;
 use App\Entity\Stage;
@@ -59,10 +60,11 @@ class OrganizationIsolationTest extends WebTestCase
         $instituteB = $this->institute('Institute B', $this->orgB);
 
         $this->teacherA = $this->teacher('teacher-a@example.test', ['ROLE_TEACHER'], $this->orgA, $instituteA);
-        $this->adminA = $this->teacher('admin-a@example.test', ['ROLE_TEACHER', 'ROLE_ADMIN'], $this->orgA, $instituteA);
+        $this->adminA = $this->teacher('admin-a@example.test', ['ROLE_TEACHER'], $this->orgA, $instituteA);
+        $this->em->persist(new OrganizationAdmin($this->adminA, $this->orgA));
         $this->superAdmin = $this->teacher(
             'super@example.test',
-            ['ROLE_TEACHER', 'ROLE_ADMIN', OrganizationContext::ROLE_CROSS_ORGANIZATION],
+            ['ROLE_TEACHER', OrganizationContext::ROLE_CROSS_ORGANIZATION],
             $this->orgB,
             $instituteB
         );
