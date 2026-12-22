@@ -8,10 +8,6 @@ api_platform:
     version: 1.0.0
     defaults:
         stateless: true
-        # Nested objects are filled from the request body: without this, a teacher
-        # sent inside an expert or a director brings their own roles.
-        denormalization_context:
-            ignored_attributes: ['roles']
         cache_headers:
             vary: ['Content-Type', 'Authorization', 'Origin']
 

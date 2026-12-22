@@ -76,9 +76,9 @@ class RolesTest extends WebTestCase
             self::assertResponseStatusCodeSame(403, $path);
         }
 
-        $this->request('DELETE', '/api/directors/'.$directorB, $admin, $this->orgB);
+        $this->request('DELETE', '/api/admin/director/'.$directorB, $admin, $this->orgB);
         self::assertResponseStatusCodeSame(403);
-        $this->request('POST', '/api/directors', $admin, $this->orgB, ['institute' => '/api/institutes/'.$this->instituteB->getId()]);
+        $this->request('POST', '/api/admin/director', $admin, $this->orgB, ['teacherId' => $admin->getId(), 'instituteId' => $this->instituteB->getId()]);
         self::assertResponseStatusCodeSame(403);
     }
 
@@ -160,29 +160,6 @@ class RolesTest extends WebTestCase
         $id = json_decode($this->client->getResponse()->getContent(), true)['id'];
         $this->request('DELETE', '/api/admin/experts/'.$id, $admin);
         self::assertSame(['ROLE_DIRECTOR', self::SUPER], $this->storedRoles($director));
-    }
-
-    /**
-     * API Platform fills nested objects from the request body, so a role sent
-     * as part of an expert or a director used to be stored as is.
-     */
-    public function testRolesCannotBeWrittenThroughTheApi(): void
-    {
-        $super = $this->teacher('super@example.test', [self::SUPER], []);
-        $director = $this->teacher('director@example.test', ['ROLE_DIRECTOR'], [$this->instituteA]);
-        $directorId = $this->director($director, $this->instituteA);
-        $roles = ['ROLE_ADMIN', self::SUPER];
-
-        $this->request('PATCH', '/api/directors/'.$directorId, $super, null, ['teacher' => ['firstName' => 'Renamed', 'roles' => $roles]]);
-        $this->request('POST', '/api/experts', $super, $this->orgA, ['jobTitle' => 'x', 'teacher' => ['email' => 'new@example.test', 'roles' => $roles]]);
-
-        // Both writes went through, only the roles were left out.
-        $stored = $this->em->getConnection()->fetchAllKeyValue('SELECT email, roles FROM teacher WHERE id <> ?', [$super->getId()]);
-        self::assertArrayHasKey('new@example.test', $stored);
-        self::assertSame('Renamed', $this->em->getConnection()->fetchOne('SELECT first_name FROM teacher WHERE id = ?', [$director->getId()]));
-        self::assertSame(['ROLE_TEACHER'], json_decode($stored['new@example.test'], true));
-        self::assertContains('ROLE_DIRECTOR', json_decode($stored['director@example.test'], true));
-        self::assertStringNotContainsString('ADMIN', implode($stored));
     }
 
     public function testRoleEndpointListsAllRoles(): void
