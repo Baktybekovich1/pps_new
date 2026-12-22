@@ -28,6 +28,9 @@ final class NameKey
     /** Shorter surnames differ by a letter too often to mean the same person. */
     private const MIN_LENGTH_FOR_TYPOS = 5;
 
+    /** @var array<string, string[]> words() of the fields seen so far: every request is compared with every account */
+    private static array $words = [];
+
     /**
      * Whether it may be the same person: a surname of one is found in the name
      * of the other. First names do not have to agree, since they are the part
@@ -62,16 +65,24 @@ final class NameKey
      * The words of one field, and all of them together: a double name is
      * written both ways. Initials say nothing.
      *
+     * "ye" and "yo" stand for е and ё as well as for ие and ио (Салиев is both
+     * Salyev and Saliyev), so each word is also there with those reduced to е.
+     *
      * @return string[]
      */
     private static function words(string $field): array
     {
+        if (isset(self::$words[$field])) {
+            return self::$words[$field];
+        }
+
         $words = explode(' ', self::of($field));
         if (count($words) > 1) {
             $words[] = implode('', $words);
         }
+        $words = array_unique([...$words, ...str_replace(['ие', 'ио'], 'е', $words)]);
 
-        return array_filter($words, static fn (string $word) => mb_strlen($word) > 1);
+        return self::$words[$field] = array_filter($words, static fn (string $word) => mb_strlen($word) > 1);
     }
 
     /**
@@ -96,11 +107,12 @@ final class NameKey
      */
     private static function differByOneTypo(string $a, string $b): bool
     {
-        $a = mb_str_split($a);
-        $b = mb_str_split($b);
-        if (min(count($a), count($b)) < self::MIN_LENGTH_FOR_TYPOS || abs(count($a) - count($b)) > 1) {
+        $lengths = [mb_strlen($a), mb_strlen($b)];
+        if (min($lengths) < self::MIN_LENGTH_FOR_TYPOS || abs($lengths[0] - $lengths[1]) > 1) {
             return false;
         }
+        $a = mb_str_split($a);
+        $b = mb_str_split($b);
 
         // Only what is left between the common beginning and the common end differs.
         while ([] !== $a && [] !== $b && $a[0] === $b[0]) {

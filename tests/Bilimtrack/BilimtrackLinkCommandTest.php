@@ -5,6 +5,8 @@ namespace App\Tests\Bilimtrack;
 use App\Entity\Institute;
 use App\Entity\Teacher;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
+use Symfony\Component\Console\Input\ArrayInput;
+use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Console\Tester\CommandTester;
 
 class BilimtrackLinkCommandTest extends BilimtrackTestCase
@@ -130,6 +132,8 @@ class BilimtrackLinkCommandTest extends BilimtrackTestCase
         self::assertStringContainsString('teachers: 1 new, 0 already linked, 1 moved', $tester->getDisplay());
         self::assertSame(501, $this->column($this->first, 'bilimtrack_user_id'));
         self::assertSame(502, $this->column($this->second, 'bilimtrack_user_id'));
+        self::assertStringContainsString(sprintf('%d Иван Первый', $empty->getId()), $tester->getDisplay());
+        self::assertStringNotContainsString(sprintf('%d Иван Первый', $empty->getId()), $dryRun->getDisplay());
         self::assertNull($this->column($empty, 'bilimtrack_user_id'));
         self::assertNull($this->column($empty, 'bilimtrack_workplaces'));
         self::assertSame(1, $this->rows('teacher_organization'));
@@ -174,6 +178,66 @@ class BilimtrackLinkCommandTest extends BilimtrackTestCase
             SELECT id, :holder, 1, 'x', true, now() FROM e"];
         yield 'an admin' => ['INSERT INTO organization_admin (teacher_id, organization_id) VALUES (:holder, 1)'];
         yield 'a super admin' => ["UPDATE teacher SET roles = '[\"ROLE_TEACHER\",\"ROLE_SUPER_ADMIN\"]' WHERE id = :holder"];
+    }
+
+    /**
+     * @dataProvider changesAfterTheCheck
+     */
+    public function testLinkMadeAfterTheCheckIsNotOverwritten(string $sql): void
+    {
+        $empty = $this->teacher('empty@example.test', 'Первый', 'Иван', 501);
+        $this->em->clear();
+        file_put_contents($this->file, json_encode([
+            'organizations' => ['20' => $this->unmapped->getId()],
+            'institutes' => ['82' => $this->muitUnit->getId()],
+            'teachers' => ['501' => $this->first->getId(), '502' => $this->second->getId()],
+        ]));
+
+        // The counts are printed between the check and the writing.
+        $output = new class(fn () => $this->db->executeStatement($sql)) extends BufferedOutput {
+            private bool $done = false;
+
+            public function __construct(private readonly \Closure $approve)
+            {
+                parent::__construct();
+            }
+
+            protected function doWrite(string $message, bool $newline): void
+            {
+                parent::doWrite($message, $newline);
+                if (!$this->done && str_contains($message, 'teachers:')) {
+                    $this->done = true;
+                    ($this->approve)();
+                }
+            }
+        };
+        $expected = null;
+        try {
+            (new Application(static::$kernel))->find('app:bilimtrack:link')
+                ->run(new ArrayInput(['file' => $this->file, '--replace-empty' => true]), $output);
+        } catch (\RuntimeException $e) {
+            $expected = $e->getMessage();
+        }
+
+        self::assertStringContainsString('Nothing was changed', (string) $expected);
+        $after = $this->state();
+        $this->db->executeStatement('UPDATE teacher SET bilimtrack_user_id = NULL');
+        $this->db->executeStatement('UPDATE teacher SET bilimtrack_user_id = 501 WHERE id = ?', [$empty->getId()]);
+        $this->db->executeStatement('UPDATE organization SET bilimtrack_id = NULL WHERE id = ?', [$this->unmapped->getId()]);
+        $this->db->executeStatement('UPDATE institute SET bilimtrack_unit_id = NULL');
+        $this->db->executeStatement($sql);
+        self::assertSame($this->state(), $after, 'only the change made meanwhile is there');
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function changesAfterTheCheck(): iterable
+    {
+        yield 'the account got another person' => ["UPDATE teacher SET bilimtrack_user_id = 600 WHERE email = 'second@example.test'"];
+        yield 'the organization got another id' => ["UPDATE organization SET bilimtrack_id = 30 WHERE name = 'Другая'"];
+        yield 'the institute got another id' => ["UPDATE institute SET bilimtrack_unit_id = 90 WHERE name = 'Институт'"];
+        yield 'the empty account got another person' => ["UPDATE teacher SET bilimtrack_user_id = 600 WHERE email = 'empty@example.test'"];
     }
 
     public function testReplaceEmptyDoesNotRelinkTheChosenAccount(): void

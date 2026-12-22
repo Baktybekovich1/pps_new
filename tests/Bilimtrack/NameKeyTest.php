@@ -48,6 +48,16 @@ class NameKeyTest extends TestCase
         yield 'кызы' => ['Мелис кызы', 'Жаркын', 'Мелис', 'Жаркын'];
         yield 'уулу in Latin' => ['Мелис уулу', 'Нур', 'Melis uulu', 'Nur'];
         yield 'кызы written together' => ['Мелискызы', 'Жаркын', 'Мелис кызы', 'Жаркын'];
+        yield 'ye after a consonant' => ['Салиев', 'Нур', 'Salyev', 'Nur'];
+        yield 'yi before e' => ['Салиев', 'Нур', 'Salyiev', 'Nur'];
+        yield 'iye' => ['Салиев', 'Нур', 'Saliyev', 'Nur'];
+        yield 'ye in a five-letter surname' => ['Омиев', 'Нур', 'Omyev', 'Nur'];
+        yield 'ye after a vowel' => ['Кумаев', 'Нур', 'Kumayev', 'Nur'];
+        yield 'ye for ье' => ['Савельева', 'Анна', 'Savelyeva', 'Anna'];
+        yield 'yo after a consonant' => ['Зёмов', 'Нур', 'Zyomov', 'Nur'];
+        yield 'yo for ьё' => ['Муравьёв', 'Нур', 'Muravyov', 'Nur'];
+        yield 'yo at the beginning' => ['Йолов', 'Нур', 'Yolov', 'Nur'];
+        yield 'one letter apart in a five-letter surname' => ['Омиев', 'Нур', 'Умиев', 'Нур'];
         yield 'the surname alone' => ['Калматова', 'Айгерим', 'Калматова', 'Бегимай'];
     }
 
@@ -73,13 +83,20 @@ class NameKeyTest extends TestCase
         yield 'nothing to compare with' => ['Калматова', 'Айгерим', '', ''];
     }
 
-    public function testHundredsOfAccountsAreComparedQuickly(): void
+    public function testAllRequestsAreComparedWithAllAccountsQuickly(): void
     {
         $started = microtime(true);
-        for ($i = 0; $i < 1000; ++$i) {
-            NameKey::similar('Калматова-Ким', 'Айгерим', 'Сейтмуратов', 'Токтосун');
+        for ($request = 0; $request < 10; ++$request) {
+            for ($account = 0; $account < 1000; ++$account) {
+                NameKey::similar('Калматова'.str_repeat('ж', $request % 2).'-Ким', 'Айгерим', 'Сейтмуратов '.self::letters($account), 'Токтосун');
+            }
         }
 
-        self::assertLessThan(1.0, microtime(true) - $started);
+        self::assertLessThan(3.0, microtime(true) - $started);
+    }
+
+    private static function letters(int $number): string
+    {
+        return strtr((string) $number, ['а', 'б', 'в', 'г', 'д', 'е', 'ж', 'з', 'и', 'к']);
     }
 }

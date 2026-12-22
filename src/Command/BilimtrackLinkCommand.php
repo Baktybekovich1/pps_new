@@ -114,13 +114,13 @@ class BilimtrackLinkCommand extends Command
         }
 
         $this->entityManager->wrapInTransaction(function () use ($changes, $holders, $links) {
-            foreach ($holders as $holder) {
+            foreach ($holders as $bilimtrackId => $holder) {
                 // The person may be using the account right now. The lock keeps
                 // new rows from referring to it until the link has moved.
                 $this->entityManager->lock($holder, LockMode::PESSIMISTIC_WRITE);
                 $this->entityManager->refresh($holder);
-                if ($this->teacherRepository->isInUse($holder)) {
-                    throw new \RuntimeException(sprintf('Account %d has just been used. Nothing was changed.', $holder->getId()));
+                if ($holder->getBilimtrackUserId() !== $bilimtrackId || $this->teacherRepository->isInUse($holder)) {
+                    throw new \RuntimeException(sprintf('Account %d has just been used or linked anew. Nothing was changed.', $holder->getId()));
                 }
                 $holder->setBilimtrackUserId(null)->setBilimtrackWorkplaces(null);
             }
@@ -129,13 +129,24 @@ class BilimtrackLinkCommand extends Command
 
             foreach ($changes as $section => $new) {
                 [$class, $field] = self::SECTIONS[$section];
+                $metadata = $this->entityManager->getClassMetadata($class);
                 foreach ($new as $bilimtrackId => $entity) {
-                    $this->entityManager->getClassMetadata($class)->setFieldValue($entity, $field, $bilimtrackId);
+                    // A super admin may have approved a request since the check.
+                    $this->entityManager->lock($entity, LockMode::PESSIMISTIC_WRITE);
+                    $this->entityManager->refresh($entity);
+                    if (null !== $metadata->getFieldValue($entity, $field)) {
+                        throw new \RuntimeException(sprintf('%s: the record for %d has just been linked. Nothing was changed.', $section, $bilimtrackId));
+                    }
+                    $metadata->setFieldValue($entity, $field, $bilimtrackId);
                 }
             }
             $this->linkRequestRepository->removeFor(array_keys($links['teachers'] ?? []));
         });
         $io->success('Links are saved.');
+        if ([] !== $holders) {
+            $io->text('Empty accounts left without a link, to be cleaned up by hand:');
+            $io->listing(array_map(static fn (Teacher $holder) => sprintf('%d %s', $holder->getId(), $holder), $holders));
+        }
 
         return Command::SUCCESS;
     }
