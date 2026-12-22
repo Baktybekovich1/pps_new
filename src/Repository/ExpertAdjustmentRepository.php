@@ -4,6 +4,7 @@ namespace App\Repository;
 
 use App\Entity\ExpertAdjustment;
 use App\Entity\Years;
+use App\Tenant\OrganizationOwnedRepositoryTrait;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\Persistence\ManagerRegistry;
 
@@ -17,6 +18,8 @@ use Doctrine\Persistence\ManagerRegistry;
  */
 class ExpertAdjustmentRepository extends ServiceEntityRepository
 {
+    use OrganizationOwnedRepositoryTrait;
+
     public function __construct(ManagerRegistry $registry)
     {
         parent::__construct($registry, ExpertAdjustment::class);

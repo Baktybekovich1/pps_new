@@ -5,6 +5,7 @@ namespace App\Repository;
 use App\Entity\Teacher;
 use App\Entity\TeacherAnswer;
 use App\Entity\Years;
+use App\Tenant\OrganizationOwnedRepositoryTrait;
 use Doctrine\Bundle\DoctrineBundle\Repository\ServiceEntityRepository;
 use Doctrine\ORM\QueryBuilder;
 use Doctrine\Persistence\ManagerRegistry;
@@ -19,6 +20,8 @@ use Doctrine\Persistence\ManagerRegistry;
  */
 class TeacherAnswerRepository extends ServiceEntityRepository
 {
+    use OrganizationOwnedRepositoryTrait;
+
     public function __construct(ManagerRegistry $registry)
     {
         parent::__construct($registry, TeacherAnswer::class);

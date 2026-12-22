@@ -113,7 +113,10 @@ class InstituteAnswerRepository extends ServiceEntityRepository
 
     public function findOneByIdAndYear(int $answerId, ?Years $currentYear = null): ?InstituteAnswer
     {
+        // An answer belongs to an organization only through its institute;
+        // joining it applies the organization filter.
         $qb = $this->createQueryBuilder('answer')
+            ->innerJoin('answer.institute', 'institute')
             ->where('answer.id = :answerId')
             ->setParameter('answerId', $answerId)
             ->setMaxResults(1);
