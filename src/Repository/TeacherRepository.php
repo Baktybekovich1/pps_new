@@ -42,15 +42,46 @@ class TeacherRepository extends ServiceEntityRepository
     /**
      * What a person coming from Bilimtrack is compared with.
      *
-     * @return array<int, array{email: string, lastName: string|null, firstName: string|null}>
+     * @return array<int, array{id: int, email: string, lastName: string|null, firstName: string|null, middleName: string|null}>
      */
     public function findUnlinkedIdentities(): array
     {
         return $this->createQueryBuilder('teacher')
-            ->select('teacher.email', 'teacher.lastName', 'teacher.firstName')
+            ->select('teacher.id', 'teacher.email', 'teacher.lastName', 'teacher.firstName', 'teacher.middleName')
             ->where('teacher.bilimtrackUserId IS NULL')
+            ->orderBy('teacher.id')
             ->getQuery()
             ->getArrayResult();
+    }
+
+    /**
+     * @param int[] $teacherIds
+     *
+     * @return array<int, int> number of answers by teacher id, without the zeros
+     */
+    public function countAnswers(array $teacherIds): array
+    {
+        $rows = $this->createQueryBuilder('teacher')
+            ->select('teacher.id', 'COUNT(answer.id) AS answers')
+            ->innerJoin('teacher.teacherAnswers', 'answer')
+            ->where('teacher.id IN (:ids)')
+            ->setParameter('ids', $teacherIds)
+            ->groupBy('teacher.id')
+            ->getQuery()
+            ->getArrayResult();
+
+        return array_map('intval', array_column($rows, 'answers', 'id'));
+    }
+
+    /**
+     * @param array{lastName: string|null, firstName: string|null, middleName: string|null, ...} $row
+     */
+    public static function fullName(array $row): string
+    {
+        return implode(' ', array_filter(
+            [$row['lastName'], $row['firstName'], $row['middleName']],
+            static fn (?string $part) => '' !== trim((string) $part)
+        ));
     }
 
     public function findOneWorkingFor(int $id, ?Organization $organization): ?Teacher

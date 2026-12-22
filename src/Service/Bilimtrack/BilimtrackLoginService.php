@@ -52,7 +52,7 @@ class BilimtrackLoginService
                 throw BilimtrackLoginDenied::notTeacher();
             }
 
-            if ($this->resemblesUnlinkedAccount($p)) {
+            if ([] !== $this->similarAccounts($p, $this->teacherRepository->findUnlinkedIdentities())) {
                 $this->linkRequestRepository->submit($p);
 
                 throw BilimtrackLoginDenied::linkReview();
@@ -131,6 +131,35 @@ class BilimtrackLoginService
         });
     }
 
+    /**
+     * Accounts that may belong to the person: the same email or the same name.
+     *
+     * @template T of array{email: string, lastName: string|null, firstName: string|null, ...}
+     *
+     * @param array<int, T> $accounts see TeacherRepository::findUnlinkedIdentities()
+     *
+     * @return list<T>
+     */
+    public function similarAccounts(BilimtrackProfile $p, array $accounts): array
+    {
+        $email = mb_strtolower($p->email);
+        $name = NameKey::of($p->lastName, $p->firstName);
+
+        $similar = [];
+        foreach ($accounts as $account) {
+            $last = $account['lastName'] ?? '';
+            $first = $account['firstName'] ?? '';
+            if (
+                ('' !== $email && mb_strtolower(trim($account['email'])) === $email)
+                || ('' !== $name && in_array($name, [NameKey::of($last, $first), NameKey::of($first, $last)], true))
+            ) {
+                $similar[] = $account;
+            }
+        }
+
+        return $similar;
+    }
+
     private function linkedTo(int $bilimtrackUserId): ?Teacher
     {
         return $this->teacherRepository->findOneBy(['bilimtrackUserId' => $bilimtrackUserId]);
@@ -148,25 +177,6 @@ class BilimtrackLoginService
             $teacher->setMiddleName($p->middleName);
         }
         $teacher->setBilimtrackWorkplaces($p->workplaces);
-    }
-
-    private function resemblesUnlinkedAccount(BilimtrackProfile $p): bool
-    {
-        $email = mb_strtolower($p->email);
-        $name = NameKey::of($p->lastName, $p->firstName);
-
-        foreach ($this->teacherRepository->findUnlinkedIdentities() as $account) {
-            $last = $account['lastName'] ?? '';
-            $first = $account['firstName'] ?? '';
-            if (
-                ('' !== $email && mb_strtolower(trim($account['email'])) === $email)
-                || ('' !== $name && in_array($name, [NameKey::of($last, $first), NameKey::of($first, $last)], true))
-            ) {
-                return true;
-            }
-        }
-
-        return false;
     }
 
     private function emailIsUsed(string $email): bool
